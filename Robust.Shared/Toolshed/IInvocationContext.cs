@@ -24,6 +24,14 @@ public interface IInvocationContext
     /// </remarks>
     public bool CheckInvokable(CommandSpec command, out IConError? error)
     {
+        // Starlight-start: a null session means "server console", so a player context that lost its session is denied
+        if (User != null && Session == null)
+        {
+            error = new DetachedSessionError();
+            return false;
+        }
+        // Starlight-end
+
         return Toolshed.CheckInvokable(command, Session, out error);
     }
 

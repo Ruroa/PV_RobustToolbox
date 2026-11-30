@@ -94,6 +94,10 @@ public sealed partial class ToolshedManager
             var shell = new ConsoleShell(_conHost, session, false);
             _contexts[session.UserId] = ctx = new(shell);
         }
+        // Starlight-start: a cached context loses its shell on disconnect, re-attach it to the current session
+        else if (ctx.Shell?.Player != session)
+            ctx.Shell = new ConsoleShell(_conHost, session, false);
+        // Starlight-end
 
         ctx.ClearErrors();
 
@@ -125,6 +129,10 @@ public sealed partial class ToolshedManager
             ourCtx = new OldShellInvocationContext(session);
             _contexts[idx] = ourCtx;
         }
+        // Starlight-start
+        else if (session.Player != null && ourCtx.Shell?.Player != session.Player)
+            ourCtx.Shell = session;
+        // Starlight-end
 
         ourCtx.ClearErrors();
         ctx = ourCtx;
@@ -151,6 +159,14 @@ public sealed partial class ToolshedManager
         ctx.ClearErrors();
         result = null;
 
+        // Starlight-start: a player context without a live session must never be treated as the server console
+        if (ctx.User != null && ctx.Session == null)
+        {
+            ctx.ReportError(new DetachedSessionError());
+            return false;
+        }
+        // Starlight-end
+
         var parser = new ParserContext(command, this, ctx);
         if (!CommandRun.TryParse(parser, input?.GetType(), null, out var expr))
         {
@@ -167,6 +183,10 @@ public sealed partial class ToolshedManager
         var idx = shell.Player?.UserId ?? new NetUserId();
         if (!_contexts.TryGetValue(idx, out var ourCtx))
             ourCtx = _contexts[idx] = new OldShellInvocationContext(shell);
+        // Starlight-start
+        else if (shell.Player != null && ourCtx.Shell?.Player != shell.Player)
+            ourCtx.Shell = shell;
+        // Starlight-end
 
         return GetCompletions(ourCtx, command);
     }
