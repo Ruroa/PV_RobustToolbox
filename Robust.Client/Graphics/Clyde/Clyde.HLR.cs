@@ -538,7 +538,7 @@ namespace Robust.Client.Graphics.Clyde
 
                     var lowerLevelGrids = new List<Entity<MapGridComponent>>();
                     _mapManager.FindGridsIntersecting(eye.Position.MapId, worldBounds, ref lowerLevelGrids);
-                    if (lowerLevelGrids.Any(grid => _transformSystem.GetMapCoordinates(grid.Owner).Z < eye.Position.Z))
+                    if (lowerLevelGrids.Any(grid => _transformSystem.GetMapCoordinates(grid.Owner).Z == eye.Position.Z - 1))
                     {
                         RenderInRenderTarget(viewport.LowerLevelsRenderTarget, () =>
                         {

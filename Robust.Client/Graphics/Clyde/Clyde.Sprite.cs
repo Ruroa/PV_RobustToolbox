@@ -82,7 +82,7 @@ internal partial class Clyde
                 (ref RefList<SpriteData> state, in ComponentTreeEntry<SpriteComponent> value) =>
                 {
                     var spriteZ = _transformSystem.GetMapCoordinates(value.Uid).Z;
-                    if (lowerLevelsOnly ? spriteZ >= viewZ : spriteZ != viewZ)
+                    if (lowerLevelsOnly ? spriteZ != viewZ - 1 : spriteZ != viewZ)
                         return true;
 
                     ref var entry = ref state.AllocAdd();

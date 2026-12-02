@@ -70,7 +70,9 @@ namespace Robust.Client.Graphics.Clyde
             foreach (var mapGrid in _grids)
             {
                 var gridZ = _transformSystem.GetMapCoordinates(mapGrid.Owner).Z;
-                if (lowerLevelsOnly ? gridZ >= eye.Position.Z : gridZ != eye.Position.Z)
+                // Render just the adjacent floor as a visual backdrop. Compositing every lower floor
+                // makes all of their grids overlap when looking down from a higher level.
+                if (lowerLevelsOnly ? gridZ != eye.Position.Z - 1 : gridZ != eye.Position.Z)
                     continue;
 
                 if (!_mapChunkData.TryGetValue(mapGrid, out var data))
