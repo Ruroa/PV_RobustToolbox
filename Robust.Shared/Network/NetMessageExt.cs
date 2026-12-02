@@ -16,14 +16,16 @@ namespace Robust.Shared.Network
         {
             var entity = message.ReadNetEntity();
             var vector = message.ReadVector2();
+            var z = message.ReadInt32();
 
-            return new NetCoordinates(entity, vector);
+            return new NetCoordinates(entity, vector, z);
         }
 
         public static void Write(this NetOutgoingMessage message, NetCoordinates coordinates)
         {
             message.Write(coordinates.NetEntity);
             message.Write(coordinates.Position);
+            message.Write(coordinates.Z);
         }
 
         public static Vector2 ReadVector2(this NetIncomingMessage message)

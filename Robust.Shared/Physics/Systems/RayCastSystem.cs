@@ -27,6 +27,7 @@ public sealed partial class RayCastSystem : EntitySystem
 
     [Dependency] private readonly SharedBroadphaseSystem _broadphase = default!;
     [Dependency] private readonly SharedPhysicsSystem _physics = default!;
+    [Dependency] private readonly SharedTransformSystem _transform = default!;
 
     private readonly RayComparer _rayComparer = new();
 
@@ -55,7 +56,7 @@ public sealed partial class RayCastSystem : EntitySystem
     /// <summary>
     /// Casts a ray against a broadphase.
     /// </summary>
-    public void CastRay(Entity<BroadphaseComponent?> entity, ref RayResult result, Vector2 origin, Vector2 translation, QueryFilter filter, bool sorted = true)
+    public void CastRay(Entity<BroadphaseComponent?> entity, ref RayResult result, Vector2 origin, Vector2 translation, QueryFilter filter, bool sorted = true, int? z = null)
     {
         if (!Resolve(entity.Owner, ref entity.Comp))
             return;
@@ -78,6 +79,7 @@ public sealed partial class RayCastSystem : EntitySystem
             Physics = _physics,
             System = this,
             Result = result,
+            Z = z,
         };
 
         entity.Comp.DynamicTree.Tree.RayCastNew(input, filter.MaskBits, ref worldContext, RayCastCallback);
@@ -95,7 +97,7 @@ public sealed partial class RayCastSystem : EntitySystem
     /// Returns all entities hit in order.
     /// </summary>
     [Pure]
-    public RayResult CastRay(MapId mapId, Vector2 origin, Vector2 translation, QueryFilter filter)
+    public RayResult CastRay(MapId mapId, Vector2 origin, Vector2 translation, QueryFilter filter, int? z = 0)
     {
         DebugTools.Assert(origin.IsValid());
         DebugTools.Assert(translation.IsValid());
@@ -113,16 +115,16 @@ public sealed partial class RayCastSystem : EntitySystem
         var end = origin + translation;
 
         var aabb = new Box2(Vector2.Min(start, end), Vector2.Max(start, end));
-        var state = (input, filter, result, this, _physics);
+        var state = (input, filter, result, this, _physics, z);
 
         _broadphase.GetBroadphases(mapId, aabb, ref state,
-            static (Entity<BroadphaseComponent> entity, ref (RayCastInput input, QueryFilter filter, RayResult result, RayCastSystem system, SharedPhysicsSystem Physics) tuple) =>
+            static (Entity<BroadphaseComponent> entity, ref (RayCastInput input, QueryFilter filter, RayResult result, RayCastSystem system, SharedPhysicsSystem Physics, int? z) tuple) =>
             {
                 var transform = tuple.Physics.GetPhysicsTransform(entity.Owner);
                 var localOrigin = Physics.Transform.InvTransformPoint(transform, tuple.input.Origin);
                 var localTranslation = Physics.Transform.InvTransformPoint(transform, tuple.input.Origin + tuple.input.Translation) - localOrigin;
                 var oldIndex = tuple.result.Results.Count;
-                tuple.system.CastRay((entity.Owner, entity.Comp), ref tuple.result, localOrigin, localTranslation, filter: tuple.filter, sorted: false);
+                tuple.system.CastRay((entity.Owner, entity.Comp), ref tuple.result, localOrigin, localTranslation, filter: tuple.filter, sorted: false, z: tuple.z);
                 tuple.system.AdjustResults(ref tuple.result, oldIndex, transform);
             });
 
@@ -138,7 +140,7 @@ public sealed partial class RayCastSystem : EntitySystem
     /// <summary>
     /// Casts a ray against a broadphase.
     /// </summary>
-    public void CastRayClosest(Entity<BroadphaseComponent?> entity, ref RayResult result, Vector2 origin, Vector2 translation, QueryFilter filter)
+    public void CastRayClosest(Entity<BroadphaseComponent?> entity, ref RayResult result, Vector2 origin, Vector2 translation, QueryFilter filter, int? z = null)
     {
         if (!Resolve(entity.Owner, ref entity.Comp))
             return;
@@ -161,6 +163,7 @@ public sealed partial class RayCastSystem : EntitySystem
             Physics = _physics,
             System = this,
             Result = result,
+            Z = z,
         };
 
         entity.Comp.DynamicTree.Tree.RayCastNew(input, filter.MaskBits, ref worldContext, RayCastCallback);
@@ -173,7 +176,7 @@ public sealed partial class RayCastSystem : EntitySystem
     /// <summary>
     /// Returns all entities hit in order.
     /// </summary>
-    public RayResult CastRayClosest(MapId mapId, Vector2 origin, Vector2 translation, QueryFilter filter)
+    public RayResult CastRayClosest(MapId mapId, Vector2 origin, Vector2 translation, QueryFilter filter, int? z = 0)
     {
         DebugTools.Assert(origin.IsValid());
         DebugTools.Assert(translation.IsValid());
@@ -190,17 +193,17 @@ public sealed partial class RayCastSystem : EntitySystem
         var end = origin + translation;
 
         var aabb = new Box2(Vector2.Min(origin, end), Vector2.Max(origin, end));
-        var state = (input, filter, result, this, _physics);
+        var state = (input, filter, result, this, _physics, z);
 
         _broadphase.GetBroadphases(mapId, aabb, ref state,
-            static (Entity<BroadphaseComponent> entity, ref (RayCastInput input, QueryFilter filter, RayResult result, RayCastSystem system, SharedPhysicsSystem _physics) tuple) =>
+            static (Entity<BroadphaseComponent> entity, ref (RayCastInput input, QueryFilter filter, RayResult result, RayCastSystem system, SharedPhysicsSystem _physics, int? z) tuple) =>
             {
                 var transform = tuple._physics.GetPhysicsTransform(entity.Owner);
                 var localOrigin = Physics.Transform.InvTransformPoint(transform, tuple.input.Origin);
                 var localTranslation = Physics.Transform.InvTransformPoint(transform, tuple.input.Origin + tuple.input.Translation) - localOrigin;
 
                 var oldIndex = tuple.result.Results.Count;
-                tuple.system.CastRayClosest((entity.Owner, entity.Comp), ref tuple.result, localOrigin, localTranslation, filter: tuple.filter);
+                tuple.system.CastRayClosest((entity.Owner, entity.Comp), ref tuple.result, localOrigin, localTranslation, filter: tuple.filter, z: tuple.z);
                 tuple.system.AdjustResults(ref tuple.result, oldIndex, transform);
             });
 

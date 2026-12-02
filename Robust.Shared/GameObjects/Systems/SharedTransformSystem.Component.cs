@@ -43,13 +43,14 @@ public abstract partial class SharedTransformSystem
         xform._anchored = true;
         var oldPos = xform._localPosition;
         var oldRot = xform._localRotation;
+        var oldZ = xform._localZ;
         var oldMap = xform.MapUid;
         xform._localPosition = tilePos + newGrid.TileSizeHalfVector;
         xform._localRotation += rotation;
 
         var meta = MetaData(uid);
         SetGridId((uid, xform, meta), newGridUid);
-        RaiseMoveEvent((uid, xform, meta), oldGridUid, oldPos, oldRot, oldMap);
+        RaiseMoveEvent((uid, xform, meta), oldGridUid, oldPos, oldRot, oldMap, oldZ: oldZ);
 
         DebugTools.Assert(XformQuery.GetComponent(oldGridUid).MapID == XformQuery.GetComponent(newGridUid).MapID);
         DebugTools.Assert(xform._anchored);
@@ -282,7 +283,7 @@ public abstract partial class SharedTransformSystem
         {
             // Entity may not be directly parented to the grid (e.g., spawned using some relative entity coordinates)
             // in that case, we attempt to attach to a grid.
-            var pos = new MapCoordinates(GetWorldPosition(component), component.MapID);
+            var pos = new MapCoordinates(GetWorldPosition(component), component.MapID, GetWorldZ(component));
             if (_mapManager.TryFindGridAt(pos, out var gridUid, out gridComp))
                 grid = (gridUid, gridComp);
         }
@@ -485,6 +486,7 @@ public abstract partial class SharedTransformSystem
 
         if (xform.ParentUid == value.EntityId
             && xform._localPosition.EqualsApprox(value.Position)
+            && xform._localZ == value.Z
             && (rotation == null || MathHelper.CloseTo(rotation.Value.Theta, xform._localRotation.Theta)))
         {
             return;
@@ -510,6 +512,7 @@ public abstract partial class SharedTransformSystem
 
         var oldParentUid = xform._parent;
         var oldPosition = xform._localPosition;
+        var oldZ = xform._localZ;
         var oldRotation = xform._localRotation;
         var oldMap = xform.MapUid;
 
@@ -517,6 +520,7 @@ public abstract partial class SharedTransformSystem
         Dirty(uid, xform, meta);
         xform.MatricesDirty = true;
         xform._localPosition = value.Position;
+        xform._localZ = value.Z;
 
         if (rotation != null && !xform.NoLocalRotation)
             xform._localRotation = rotation.Value;
@@ -635,7 +639,7 @@ public abstract partial class SharedTransformSystem
         if (xform.ParentUid == xform.MapUid)
             DebugTools.Assert(xform.GridUid == null || xform.GridUid == uid || xform.GridUid == xform.MapUid);
 #endif
-        RaiseMoveEvent(entity, oldParentUid, oldPosition, oldRotation, oldMap);
+        RaiseMoveEvent(entity, oldParentUid, oldPosition, oldRotation, oldMap, oldZ: oldZ);
     }
 
     public void SetCoordinates(
@@ -788,8 +792,9 @@ public abstract partial class SharedTransformSystem
         var (pos, rot) = GetWorldPositionRotation(xform, xformQuery);
         var newPos = Vector2.Transform(pos, parInvMatrix);
         var newRot = rot - parRot;
+        var newZ = GetWorldZ(xform) - GetWorldZ(parentXform);
 
-        SetCoordinates(uid, xform, new EntityCoordinates(parent, newPos), newRot, newParent: parentXform);
+        SetCoordinates(uid, xform, new EntityCoordinates(parent, newPos, newZ), newRot, newParent: parentXform);
     }
 
     #endregion
@@ -807,7 +812,8 @@ public abstract partial class SharedTransformSystem
             component.LocalRotation,
             parent,
             component.NoLocalRotation,
-            component.Anchored);
+            component.Anchored,
+            component.LocalZ);
     }
 
     internal void OnHandleState(EntityUid uid, TransformComponent xform, ref ComponentHandleState args)
@@ -824,6 +830,7 @@ public abstract partial class SharedTransformSystem
 
             // update actual position data, if required
             if (!xform.LocalPosition.EqualsApprox(newState.LocalPosition)
+                || xform.LocalZ != newState.LocalZ
                 || !xform.LocalRotation.EqualsApprox(newState.Rotation)
                 || xform.ParentUid != parent)
             {
@@ -838,7 +845,7 @@ public abstract partial class SharedTransformSystem
                 xform._anchored |= newState.Anchored;
 
                 // Update the action position, rotation, and parent (and hence also map, grid, etc).
-                SetCoordinates(uid, xform, new EntityCoordinates(parent, newState.LocalPosition), newState.Rotation, unanchor: false);
+                SetCoordinates(uid, xform, new EntityCoordinates(parent, newState.LocalPosition, newState.LocalZ), newState.Rotation, unanchor: false);
 
                 xform._anchored = newState.Anchored;
 
@@ -969,7 +976,20 @@ public abstract partial class SharedTransformSystem
     [Pure]
     public MapCoordinates GetMapCoordinates(TransformComponent xform)
     {
-        return new MapCoordinates(GetWorldPosition(xform), xform.MapID);
+        return new MapCoordinates(GetWorldPosition(xform), xform.MapID, GetWorldZ(xform));
+    }
+
+    [Pure]
+    public int GetWorldZ(TransformComponent xform)
+    {
+        var z = xform._localZ;
+        while (xform.ParentUid != xform.MapUid && xform.ParentUid.IsValid())
+        {
+            xform = XformQuery.GetComponent(xform.ParentUid);
+            z += xform._localZ;
+        }
+
+        return z;
     }
 
     [Pure]
@@ -989,14 +1009,15 @@ public abstract partial class SharedTransformSystem
     {
         var mapUid = _map.GetMap(coordinates.MapId);
         if (!_gridQuery.HasComponent(entity) &&
-            _mapManager.TryFindGridAt(mapUid, coordinates.Position, out var targetGrid, out _))
+            _mapManager.TryFindGridAt(coordinates, out var targetGrid, out _))
         {
             var invWorldMatrix = GetInvWorldMatrix(targetGrid);
-            SetCoordinates((entity.Owner, entity.Comp, MetaData(entity.Owner)), new EntityCoordinates(targetGrid, Vector2.Transform(coordinates.Position, invWorldMatrix)));
+            var gridZ = GetWorldZ(Transform(targetGrid));
+            SetCoordinates((entity.Owner, entity.Comp, MetaData(entity.Owner)), new EntityCoordinates(targetGrid, Vector2.Transform(coordinates.Position, invWorldMatrix), coordinates.Z - gridZ));
         }
         else
         {
-            SetCoordinates((entity.Owner, entity.Comp, MetaData(entity.Owner)), new EntityCoordinates(mapUid, coordinates.Position));
+            SetCoordinates((entity.Owner, entity.Comp, MetaData(entity.Owner)), new EntityCoordinates(mapUid, coordinates.Position, coordinates.Z));
         }
     }
 
@@ -1232,17 +1253,19 @@ public abstract partial class SharedTransformSystem
             return;
         }
 
-        if (component.GridUid != uid && _mapManager.TryFindGridAt(component.MapUid.Value, worldPos, out var targetGrid, out _))
+        var worldZ = GetWorldZ(component);
+        var mapCoordinates = new MapCoordinates(worldPos, component.MapID, worldZ);
+        if (component.GridUid != uid && _mapManager.TryFindGridAt(mapCoordinates, out var targetGrid, out _))
         {
             var targetGridXform = XformQuery.GetComponent(targetGrid);
             var invLocalMatrix = targetGridXform.InvLocalMatrix;
             var gridRot = targetGridXform.LocalRotation;
             var localRot = worldRot - gridRot;
-            SetCoordinates(uid, component, new EntityCoordinates(targetGrid, Vector2.Transform(worldPos, invLocalMatrix)), rotation: localRot);
+            SetCoordinates(uid, component, new EntityCoordinates(targetGrid, Vector2.Transform(worldPos, invLocalMatrix), worldZ - GetWorldZ(targetGridXform)), rotation: localRot);
         }
         else
         {
-            SetCoordinates(uid, component, new EntityCoordinates(component.MapUid.Value, worldPos), rotation: worldRot);
+            SetCoordinates(uid, component, new EntityCoordinates(component.MapUid.Value, worldPos, worldZ), rotation: worldRot);
         }
     }
 
@@ -1270,6 +1293,7 @@ public abstract partial class SharedTransformSystem
 
         var oldParent = xform._parent;
         var oldPosition = xform._localPosition;
+        var oldZ = xform._localZ;
         var oldRotation = xform.LocalRotation;
 
         if (!xform.Anchored)
@@ -1293,7 +1317,8 @@ public abstract partial class SharedTransformSystem
             oldPosition,
             oldRotation,
             xform.MapUid,
-            checkTraversal: !oldPosition.Equals(pos));
+            checkTraversal: !oldPosition.Equals(pos),
+            oldZ: oldZ);
     }
 
     #endregion
@@ -1486,15 +1511,17 @@ public abstract partial class SharedTransformSystem
             return false;
 
         var oldPos = GetWorldPosition(xform);
-        if (_mapManager.TryFindGridAt(map, oldPos, out var gridUid, out _) && !TerminatingOrDeleted(gridUid))
+        var oldZ = GetWorldZ(xform);
+        if (_mapManager.TryFindGridAt(new MapCoordinates(oldPos, xform.MapID, oldZ), out var gridUid, out _) && !TerminatingOrDeleted(gridUid))
         {
+            var gridZ = GetWorldZ(Transform(gridUid));
             coordinates = gridUid == xform.ParentUid
-                ? new EntityCoordinates(gridUid, xform.LocalPosition)
-                : new EntityCoordinates(gridUid, Vector2.Transform(oldPos, GetInvWorldMatrix(gridUid)));
+                ? new EntityCoordinates(gridUid, xform.LocalPosition, xform.LocalZ)
+                : new EntityCoordinates(gridUid, Vector2.Transform(oldPos, GetInvWorldMatrix(gridUid)), oldZ - gridZ);
         }
         else
         {
-            coordinates = new EntityCoordinates(map, oldPos);
+            coordinates = new EntityCoordinates(map, oldPos, oldZ);
         }
 
         return true;
@@ -1746,14 +1773,15 @@ public abstract partial class SharedTransformSystem
         {
             var mapUid = _map.GetMapOrInvalid(pos2.Value.MapId);
 
-            if (!_gridQuery.HasComponent(entity1) && _mapManager.TryFindGridAt(mapUid, pos2.Value.Position, out var targetGrid, out _))
+            if (!_gridQuery.HasComponent(entity1) && _mapManager.TryFindGridAt(pos2.Value, out var targetGrid, out _))
             {
                 var invWorldMatrix = GetInvWorldMatrix(targetGrid);
-                SetCoordinates(entity1, new EntityCoordinates(targetGrid, Vector2.Transform(pos2.Value.Position, invWorldMatrix)));
+                var gridZ = GetWorldZ(Transform(targetGrid));
+                SetCoordinates(entity1, new EntityCoordinates(targetGrid, Vector2.Transform(pos2.Value.Position, invWorldMatrix), pos2.Value.Z - gridZ));
             }
             else
             {
-                SetCoordinates(entity1, new EntityCoordinates(mapUid, pos2.Value.Position));
+                SetCoordinates(entity1, new EntityCoordinates(mapUid, pos2.Value.Position, pos2.Value.Z));
             }
         }
         else
@@ -1769,14 +1797,15 @@ public abstract partial class SharedTransformSystem
         {
             var mapUid = _map.GetMapOrInvalid(pos1.Value.MapId);
 
-            if (!_gridQuery.HasComponent(entity1) && _mapManager.TryFindGridAt(mapUid, pos1.Value.Position, out var targetGrid, out _))
+            if (!_gridQuery.HasComponent(entity1) && _mapManager.TryFindGridAt(pos1.Value, out var targetGrid, out _))
             {
                 var invWorldMatrix = GetInvWorldMatrix(targetGrid);
-                SetCoordinates(entity2, new EntityCoordinates(targetGrid, Vector2.Transform(pos1.Value.Position, invWorldMatrix)));
+                var gridZ = GetWorldZ(Transform(targetGrid));
+                SetCoordinates(entity2, new EntityCoordinates(targetGrid, Vector2.Transform(pos1.Value.Position, invWorldMatrix), pos1.Value.Z - gridZ));
             }
             else
             {
-                SetCoordinates(entity2, new EntityCoordinates(mapUid, pos1.Value.Position));
+                SetCoordinates(entity2, new EntityCoordinates(mapUid, pos1.Value.Position, pos1.Value.Z));
             }
         }
         else

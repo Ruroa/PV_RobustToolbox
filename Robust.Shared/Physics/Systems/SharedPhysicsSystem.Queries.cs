@@ -260,7 +260,7 @@ namespace Robust.Shared.Physics.Systems
         /// <returns>A result object describing the hit, if any.</returns>
         // TODO: Make the parameter order here consistent with the other overload.
         public IEnumerable<RayCastResults> IntersectRayWithPredicate(MapId mapId, CollisionRay ray,
-            float maxLength = 50F, Func<EntityUid, bool>? predicate = null, bool returnOnFirstHit = true)
+            float maxLength = 50F, Func<EntityUid, bool>? predicate = null, bool returnOnFirstHit = true, int? z = null)
         {
             // No, rider. This is better than a local function!
             // ReSharper disable once ConvertToLocalFunction
@@ -268,7 +268,7 @@ namespace Robust.Shared.Physics.Systems
                 (EntityUid uid, Func<EntityUid, bool>? wrapped)
                     => wrapped != null && wrapped(uid);
 
-            return IntersectRayWithPredicate(mapId, ray, predicate, wrapper, maxLength, returnOnFirstHit);
+            return IntersectRayWithPredicate(mapId, ray, predicate, wrapper, maxLength, returnOnFirstHit, z);
         }
 
         /// <summary>
@@ -283,7 +283,7 @@ namespace Robust.Shared.Physics.Systems
         /// <remarks>You can avoid variable capture in many cases by using this method and passing a custom state to the predicate.</remarks>
         /// <returns>A result object describing the hit, if any.</returns>
         public IEnumerable<RayCastResults> IntersectRayWithPredicate<TState>(MapId mapId, CollisionRay ray, TState state,
-            Func<EntityUid, TState, bool> predicate, float maxLength = 50F, bool returnOnFirstHit = true)
+            Func<EntityUid, TState, bool> predicate, float maxLength = 50F, bool returnOnFirstHit = true, int? z = null)
         {
             List<RayCastResults> results = new();
             var endPoint = ray.Position + ray.Direction.Normalized() * maxLength;
@@ -316,6 +316,9 @@ namespace Robust.Shared.Physics.Systems
                                 return true;
 
                             if (!proxy.Fixture.Hard)
+                                return true;
+
+                            if (z is { } level && _transform.GetMapCoordinates(proxy.Entity).Z != level)
                                 return true;
 
                             if (predicate.Invoke(proxy.Entity, state) == true)
@@ -352,6 +355,9 @@ namespace Robust.Shared.Physics.Systems
                                 return true;
 
                             if (!proxy.Fixture.Hard)
+                                return true;
+
+                            if (z is { } level && _transform.GetMapCoordinates(proxy.Entity).Z != level)
                                 return true;
 
                             if (predicate.Invoke(proxy.Entity, state) == true)
@@ -396,13 +402,13 @@ namespace Robust.Shared.Physics.Systems
         /// <param name="ignoredEnt">A single entity that can be ignored by the RayCast. Useful if the ray starts inside the body of an entity.</param>
         /// <param name="returnOnFirstHit">If false, will return a list of everything it hits, otherwise will just return a list of the first entity hit</param>
         /// <returns>An enumerable of either the first entity hit or everything hit</returns>
-        public IEnumerable<RayCastResults> IntersectRay(MapId mapId, CollisionRay ray, float maxLength = 50, EntityUid? ignoredEnt = null, bool returnOnFirstHit = true)
+        public IEnumerable<RayCastResults> IntersectRay(MapId mapId, CollisionRay ray, float maxLength = 50, EntityUid? ignoredEnt = null, bool returnOnFirstHit = true, int? z = null)
         {
             // ReSharper disable once ConvertToLocalFunction
             var wrapper = static (EntityUid uid, EntityUid? ignored)
                 => uid == ignored;
 
-            return IntersectRayWithPredicate(mapId, ray, ignoredEnt, wrapper, maxLength, returnOnFirstHit);
+            return IntersectRayWithPredicate(mapId, ray, ignoredEnt, wrapper, maxLength, returnOnFirstHit, z);
         }
 
         /// <summary>

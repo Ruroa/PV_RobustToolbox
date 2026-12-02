@@ -356,12 +356,12 @@ namespace Robust.Shared.GameObjects
                 && MetaQuery.TryGetComponentInternal(gridUid, out var meta)
                 && meta.EntityLifeStage < EntityLifeStage.Terminating)
             {
-                coords = new EntityCoordinates(gridUid, _mapSystem.WorldToLocal(gridUid, grid, coordinates.Position));
+                coords = new EntityCoordinates(gridUid, _mapSystem.WorldToLocal(gridUid, grid, coordinates.Position), coordinates.Z - _xforms.GetWorldZ(TransformQuery.GetComponent(gridUid)));
                 _xforms.SetCoordinates(newEntity, transform, coords, rotation, unanchor: false);
             }
             else
             {
-                coords = new EntityCoordinates(mapEnt, coordinates.Position);
+                coords = new EntityCoordinates(mapEnt, coordinates.Position, coordinates.Z);
                 _xforms.SetCoordinates(newEntity, transform, coords, rotation, newParent: mapXform);
             }
 

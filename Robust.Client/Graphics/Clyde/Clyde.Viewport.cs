@@ -109,6 +109,10 @@ namespace Robust.Client.Graphics.Clyde
             // Primary render target.
             public RenderTexture RenderTarget = default!;
 
+            // Lower Z levels are rendered separately so they can be softened before compositing.
+            public RenderTexture LowerLevelsRenderTarget = default!;
+            public RenderTexture LowerLevelsBlurTarget = default!;
+
             // Various render targets used in the light rendering process.
 
             // Lighting is drawn into this. This then gets sampled later while rendering world-space stuff.
@@ -161,7 +165,7 @@ namespace Robust.Client.Graphics.Clyde
                 Eye.GetViewMatrixInv(out var viewMatrixInv, RenderScale);
                 newPoint = Vector2.Transform(newPoint, viewMatrixInv);
 
-                return new MapCoordinates(newPoint, Eye.Position.MapId);
+                return new MapCoordinates(newPoint, Eye.Position.MapId, Eye.Position.Z);
             }
 
             public Vector2 WorldToLocal(Vector2 point)
@@ -219,6 +223,8 @@ namespace Robust.Client.Graphics.Clyde
                 GC.SuppressFinalize(this);
 
                 RenderTarget.Dispose();
+                LowerLevelsRenderTarget.Dispose();
+                LowerLevelsBlurTarget.Dispose();
                 LightRenderTarget.Dispose();
                 WallMaskRenderTarget.Dispose();
                 WallBleedIntermediateRenderTarget1.Dispose();

@@ -733,6 +733,11 @@ public abstract partial class SharedPhysicsSystem
         TransformComponent xform,
         TransformComponent otherXform)
     {
+        // Physics is simulated in 2D, but entities on different discrete levels
+        // must never share contacts even when their X/Y positions overlap.
+        if (_transform.GetWorldZ(xform) != _transform.GetWorldZ(otherXform))
+            return false;
+
         if (((body.BodyType & (BodyType.Kinematic | BodyType.Static)) != 0 &&
              (otherBody.BodyType & (BodyType.Kinematic | BodyType.Static)) != 0) ||
             // Kinematic controllers can't collide.

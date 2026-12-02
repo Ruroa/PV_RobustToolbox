@@ -50,6 +50,6 @@ public sealed partial class ClientEntityManager
     public override EntityCoordinates EnsureCoordinates<T>(NetCoordinates netCoordinates, EntityUid callerEntity)
     {
         var entity = EnsureEntity<T>(netCoordinates.NetEntity, callerEntity);
-        return new EntityCoordinates(entity, netCoordinates.Position);
+        return new EntityCoordinates(entity, netCoordinates.Position, netCoordinates.Z);
     }
 }

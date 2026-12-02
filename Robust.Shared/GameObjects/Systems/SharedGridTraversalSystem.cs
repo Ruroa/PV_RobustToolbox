@@ -1,4 +1,3 @@
-using System.Numerics;
 using Robust.Shared.Audio.Components;
 using Robust.Shared.IoC;
 using Robust.Shared.Map;
@@ -92,12 +91,10 @@ public sealed class SharedGridTraversalSystem : EntitySystem
         DebugTools.Assert(!HasComp<MapGridComponent>(entity));
         DebugTools.Assert(!HasComp<MapComponent>(entity));
 
-        var mapPos = xform.ParentUid == xform.MapUid
-            ? xform.LocalPosition
-            : Vector2.Transform(xform.LocalPosition, Transform(xform.ParentUid).LocalMatrix);
+        var mapPos = _transform.GetMapCoordinates(xform);
 
         // Change parent if necessary
-        if (_mapManager.TryFindGridAt(map, mapPos, out var gridUid, out _))
+        if (_mapManager.TryFindGridAt(mapPos, out var gridUid, out _))
         {
             // Some minor duplication here with AttachParent but only happens when going on/off grid so not a big deal ATM.
             if (gridUid != xform.GridUid && !TerminatingOrDeleted(gridUid))

@@ -205,7 +205,7 @@ public partial class EntityManager
     /// <inheritdoc />
     public NetCoordinates GetNetCoordinates(EntityCoordinates coordinates, MetaDataComponent? metadata = null)
     {
-        return new NetCoordinates(GetNetEntity(coordinates.EntityId, metadata), coordinates.Position);
+        return new NetCoordinates(GetNetEntity(coordinates.EntityId, metadata), coordinates.Position, coordinates.Z);
     }
 
     /// <inheritdoc />
@@ -214,13 +214,13 @@ public partial class EntityManager
         if (coordinates == null)
             return null;
 
-        return new NetCoordinates(GetNetEntity(coordinates.Value.EntityId, metadata), coordinates.Value.Position);
+        return new NetCoordinates(GetNetEntity(coordinates.Value.EntityId, metadata), coordinates.Value.Position, coordinates.Value.Z);
     }
 
     /// <inheritdoc />
     public EntityCoordinates GetCoordinates(NetCoordinates coordinates)
     {
-        return new EntityCoordinates(GetEntity(coordinates.NetEntity), coordinates.Position);
+        return new EntityCoordinates(GetEntity(coordinates.NetEntity), coordinates.Position, coordinates.Z);
     }
 
     /// <inheritdoc />
@@ -229,7 +229,7 @@ public partial class EntityManager
         if (coordinates == null)
             return null;
 
-        return new EntityCoordinates(GetEntity(coordinates.Value.NetEntity), coordinates.Value.Position);
+        return new EntityCoordinates(GetEntity(coordinates.Value.NetEntity), coordinates.Value.Position, coordinates.Value.Z);
     }
 
     /// <inheritdoc />

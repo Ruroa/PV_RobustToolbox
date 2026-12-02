@@ -273,6 +273,16 @@ internal partial class MapManager
         out EntityUid uid,
         [NotNullWhen(true)] out MapGridComponent? grid)
     {
+        return TryFindGridAt(mapEnt, worldPos, 0, out uid, out grid);
+    }
+
+    private bool TryFindGridAt(
+        EntityUid mapEnt,
+        Vector2 worldPos,
+        int z,
+        out EntityUid uid,
+        [NotNullWhen(true)] out MapGridComponent? grid)
+    {
         var rangeVec = new Vector2(0.2f, 0.2f);
 
         // Need to enlarge the AABB by at least the grid shrinkage size.
@@ -280,15 +290,19 @@ internal partial class MapManager
 
         uid = EntityUid.Invalid;
         grid = null;
-        var state = (uid, grid, worldPos, _mapSystem, _transformSystem);
+        var state = (uid, grid, worldPos, z, _mapSystem, _transformSystem);
 
         FindGridsIntersecting(mapEnt, aabb, ref state, static (EntityUid iUid, MapGridComponent iGrid, ref (
             EntityUid uid,
             MapGridComponent? grid,
             Vector2 worldPos,
+            int z,
             SharedMapSystem mapSystem,
             SharedTransformSystem xformSystem) tuple) =>
         {
+            if (tuple.xformSystem.GetMapCoordinates(iUid).Z != tuple.z)
+                return true;
+
             // Turn the worldPos into a localPos and work out the relevant chunk we need to check
             // This is much faster than iterating over every chunk individually.
             // (though now we need some extra calcs up front).
@@ -316,7 +330,7 @@ internal partial class MapManager
             return false;
         }, approx: true, includeMap: false);
 
-        if (state.grid == null && _gridQuery.TryGetComponent(mapEnt, out var mapGrid))
+        if (state.grid == null && _gridQuery.TryGetComponent(mapEnt, out var mapGrid) && _transformSystem.GetMapCoordinates(mapEnt).Z == z)
         {
             uid = mapEnt;
             grid = mapGrid;
@@ -346,7 +360,12 @@ internal partial class MapManager
     /// </summary>
     public bool TryFindGridAt(MapCoordinates mapCoordinates, out EntityUid uid, [NotNullWhen(true)] out MapGridComponent? grid)
     {
-        return TryFindGridAt(mapCoordinates.MapId, mapCoordinates.Position, out uid, out grid);
+        if (_mapSystem.TryGetMap(mapCoordinates.MapId, out var map))
+            return TryFindGridAt(map.Value, mapCoordinates.Position, mapCoordinates.Z, out uid, out grid);
+
+        uid = default;
+        grid = null;
+        return false;
     }
 
     #endregion

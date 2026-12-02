@@ -26,6 +26,9 @@ public readonly struct NetCoordinates : IEquatable<NetCoordinates>, ISpanFormatt
     /// </summary>
     public readonly Vector2 Position;
 
+    /// <summary>Discrete level offset from the relative entity.</summary>
+    public readonly int Z;
+
     /// <summary>
     ///     Location of the X axis local to the entity.
     /// </summary>
@@ -36,23 +39,25 @@ public readonly struct NetCoordinates : IEquatable<NetCoordinates>, ISpanFormatt
     /// </summary>
     public float Y => Position.Y;
 
-    public NetCoordinates(NetEntity netEntity, Vector2 position)
+    public NetCoordinates(NetEntity netEntity, Vector2 position, int z = 0)
     {
         NetEntity = netEntity;
         Position = position;
+        Z = z;
     }
 
-    public NetCoordinates(NetEntity netEntity, float x, float y)
+    public NetCoordinates(NetEntity netEntity, float x, float y, int z = 0)
     {
         NetEntity = netEntity;
         Position = new Vector2(x, y);
+        Z = z;
     }
     #region IEquatable
 
     /// <inheritdoc />
     public bool Equals(NetCoordinates other)
     {
-        return NetEntity.Equals(other.NetEntity) && Position.Equals(other.Position);
+        return NetEntity.Equals(other.NetEntity) && Position.Equals(other.Position) && Z == other.Z;
     }
 
     /// <inheritdoc />
@@ -64,7 +69,7 @@ public readonly struct NetCoordinates : IEquatable<NetCoordinates>, ISpanFormatt
     /// <inheritdoc />
     public override int GetHashCode()
     {
-        return HashCode.Combine(NetEntity, Position);
+        return HashCode.Combine(NetEntity, Position, Z);
     }
 
     #endregion
@@ -83,7 +88,7 @@ public readonly struct NetCoordinates : IEquatable<NetCoordinates>, ISpanFormatt
     /// <inheritdoc />
     public override string ToString()
     {
-        return $"NetEntity={NetEntity}, X={Position.X:N2}, Y={Position.Y:N2}";
+        return $"NetEntity={NetEntity}, X={Position.X:N2}, Y={Position.Y:N2}, Z={Z}";
     }
 
     public string ToString(string? format, IFormatProvider? formatProvider) => ToString();
@@ -97,6 +102,6 @@ public readonly struct NetCoordinates : IEquatable<NetCoordinates>, ISpanFormatt
         return FormatHelpers.TryFormatInto(
             destination,
             out charsWritten,
-            $"NetEntity={NetEntity}, X={Position.X:N2}, Y={Position.Y:N2}");
+            $"NetEntity={NetEntity}, X={Position.X:N2}, Y={Position.Y:N2}, Z={Z}");
     }
 }

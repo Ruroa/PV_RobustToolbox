@@ -140,10 +140,11 @@ namespace Robust.Shared.GameObjects
 
             // Not parented to grid so convert their pos back to the grid.
             var worldPos = GetWorldPosition(xform, XformQuery);
+            var worldZ = GetWorldZ(xform);
 
             return xform.GridUid == null
-                ? new EntityCoordinates(xform.MapUid ?? xform.ParentUid, worldPos)
-                : new EntityCoordinates(xform.GridUid.Value, Vector2.Transform(worldPos, XformQuery.GetComponent(xform.GridUid.Value).InvLocalMatrix));
+                ? new EntityCoordinates(xform.MapUid ?? xform.ParentUid, worldPos, worldZ)
+                : new EntityCoordinates(xform.GridUid.Value, Vector2.Transform(worldPos, XformQuery.GetComponent(xform.GridUid.Value).InvLocalMatrix), worldZ - GetWorldZ(XformQuery.GetComponent(xform.GridUid.Value)));
         }
 
         public EntityCoordinates GetMoverCoordinates(EntityCoordinates coordinates, EntityQuery<TransformComponent> xformQuery)
@@ -181,10 +182,11 @@ namespace Robust.Shared.GameObjects
 
             // Not parented to grid so convert their pos back to the grid.
             var worldPos = Vector2.Transform(coordinates.Position, GetWorldMatrix(parentXform, XformQuery));
+            var worldZ = coordinates.Z + GetWorldZ(parentXform);
 
             return parentXform.GridUid == null
-                ? new EntityCoordinates(mapId ?? parentUid, worldPos)
-                : new EntityCoordinates(parentXform.GridUid.Value, Vector2.Transform(worldPos, XformQuery.GetComponent(parentXform.GridUid.Value).InvLocalMatrix));
+                ? new EntityCoordinates(mapId ?? parentUid, worldPos, worldZ)
+                : new EntityCoordinates(parentXform.GridUid.Value, Vector2.Transform(worldPos, XformQuery.GetComponent(parentXform.GridUid.Value).InvLocalMatrix), worldZ - GetWorldZ(XformQuery.GetComponent(parentXform.GridUid.Value)));
         }
 
         /// <summary>
@@ -207,10 +209,11 @@ namespace Robust.Shared.GameObjects
             DebugTools.Assert(!HasComp<MapComponent>(uid) && !HasComp<MapComponent>(uid));
 
             var (pos, worldRot) = GetWorldPositionRotation(xform, XformQuery);
+            var worldZ = GetWorldZ(xform);
 
             var coords = xform.GridUid == null
-                ? new EntityCoordinates(xform.MapUid ?? xform.ParentUid, pos)
-                : new EntityCoordinates(xform.GridUid.Value, Vector2.Transform(pos, XformQuery.GetComponent(xform.GridUid.Value).InvLocalMatrix));
+                ? new EntityCoordinates(xform.MapUid ?? xform.ParentUid, pos, worldZ)
+                : new EntityCoordinates(xform.GridUid.Value, Vector2.Transform(pos, XformQuery.GetComponent(xform.GridUid.Value).InvLocalMatrix), worldZ - GetWorldZ(XformQuery.GetComponent(xform.GridUid.Value)));
 
             return (coords, worldRot);
         }
@@ -269,15 +272,16 @@ namespace Robust.Shared.GameObjects
             Vector2 oldPosition,
             Angle oldRotation,
             EntityUid? oldMap,
-            bool checkTraversal = true)
+            bool checkTraversal = true,
+            int? oldZ = null)
         {
             var pos = ent.Comp1._parent == EntityUid.Invalid
                 ? default
-                : new EntityCoordinates(ent.Comp1._parent, ent.Comp1._localPosition);
+                : new EntityCoordinates(ent.Comp1._parent, ent.Comp1._localPosition, ent.Comp1._localZ);
 
             var oldPos = oldParent == EntityUid.Invalid
                 ? default
-                : new EntityCoordinates(oldParent, oldPosition);
+                : new EntityCoordinates(oldParent, oldPosition, oldZ ?? ent.Comp1._localZ);
 
             var ev = new MoveEvent(ent, oldPos, pos, oldRotation, ent.Comp1._localRotation);
 
@@ -334,6 +338,11 @@ namespace Robust.Shared.GameObjects
         public readonly Vector2 LocalPosition;
 
         /// <summary>
+        ///     Current vertical level offset of the entity.
+        /// </summary>
+        public readonly int LocalZ;
+
+        /// <summary>
         ///     Current rotation offset of the entity.
         /// </summary>
         public readonly Angle Rotation;
@@ -355,13 +364,15 @@ namespace Robust.Shared.GameObjects
         /// <param name="rotation">Current direction offset of this entity.</param>
         /// <param name="parentId">Current parent transform of this entity.</param>
         /// <param name="noLocalRotation"></param>
-        public TransformComponentState(Vector2 localPosition, Angle rotation, NetEntity parentId, bool noLocalRotation, bool anchored)
+        public TransformComponentState(Vector2 localPosition, Angle rotation, NetEntity parentId, bool noLocalRotation, bool anchored, int localZ = 0)
         {
             LocalPosition = localPosition;
+            LocalZ = localZ;
             Rotation = rotation;
             ParentID = parentId;
             NoLocalRotation = noLocalRotation;
             Anchored = anchored;
         }
+
     }
 }

@@ -25,9 +25,9 @@ internal partial class Clyde
     private readonly RefList<SpriteData> _drawingSpriteList = new();
     private const int _spriteProcessingBatchSize = 25;
 
-    private void GetSprites(MapId map, Viewport view, IEye eye, Box2Rotated worldBounds, out int[] indexList)
+    private void GetSprites(MapId map, Viewport view, IEye eye, Box2Rotated worldBounds, out int[] indexList, bool lowerLevelsOnly = false)
     {
-        ProcessSpriteEntities(map, view, eye, worldBounds, _drawingSpriteList);
+        ProcessSpriteEntities(map, view, eye, worldBounds, _drawingSpriteList, lowerLevelsOnly);
 
         // We use a separate list for indexing sprites so that the sort is faster.
         indexList = ArrayPool<int>.Shared.Rent(_drawingSpriteList.Count);
@@ -42,7 +42,7 @@ internal partial class Clyde
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void ProcessSpriteEntities(MapId map, Viewport view, IEye eye, Box2Rotated worldBounds, RefList<SpriteData> list)
+    private void ProcessSpriteEntities(MapId map, Viewport view, IEye eye, Box2Rotated worldBounds, RefList<SpriteData> list, bool lowerLevelsOnly)
     {
         var query = _entityManager.GetEntityQuery<TransformComponent>();
         var viewScale = eye.Scale * view.RenderScale * new Vector2(EyeManager.PixelsPerMeter, -EyeManager.PixelsPerMeter);
@@ -77,13 +77,19 @@ internal partial class Clyde
                 Cos = MathF.Cos((float)treeXform.LocalRotation),
             };
 
+            var viewZ = eye.Position.Z;
             comp.Tree.QueryAabb(ref list,
-                static (ref RefList<SpriteData> state, in ComponentTreeEntry<SpriteComponent> value) =>
+                (ref RefList<SpriteData> state, in ComponentTreeEntry<SpriteComponent> value) =>
                 {
+                    var spriteZ = _transformSystem.GetMapCoordinates(value.Uid).Z;
+                    if (lowerLevelsOnly ? spriteZ >= viewZ : spriteZ != viewZ)
+                        return true;
+
                     ref var entry = ref state.AllocAdd();
                     entry.Uid = value.Uid;
                     entry.Sprite = value.Component;
                     entry.Xform = value.Transform;
+                    entry.Z = spriteZ;
                     return true;
                 }, bounds, true);
 
@@ -213,6 +219,7 @@ internal partial class Clyde
         public Vector2 WorldPos;
         public Angle WorldRot;
         public Box2 SpriteScreenBB;
+        public int Z;
     }
 
     private readonly struct BatchData
@@ -244,7 +251,12 @@ internal partial class Clyde
             var a = _drawList[x];
             var b = _drawList[y];
 
-            var cmp = a.Sprite.DrawDepth.CompareTo(b.Sprite.DrawDepth);
+            // Draw lower levels first so upper-level sprites stay in front.
+            var cmp = a.Z.CompareTo(b.Z);
+            if (cmp != 0)
+                return cmp;
+
+            cmp = a.Sprite.DrawDepth.CompareTo(b.Sprite.DrawDepth);
             if (cmp != 0)
                 return cmp;
 

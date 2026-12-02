@@ -276,17 +276,21 @@ namespace Robust.Client.Graphics.Clyde
             return ScreenBufferTexture;
         }
 
-        private void DrawEntities(Viewport viewport, Box2Rotated worldBounds, Box2 worldAABB, IEye eye)
+        private void DrawEntities(Viewport viewport, Box2Rotated worldBounds, Box2 worldAABB, IEye eye, bool lowerLevelsOnly = false, RenderTexture? renderTarget = null)
         {
             var mapId = eye.Position.MapId;
             if (mapId == MapId.Nullspace)
                 return;
 
-            RenderOverlays(viewport, OverlaySpace.WorldSpaceBelowEntities, worldAABB, worldBounds);
-            var worldOverlays = GetOverlaysForSpace(OverlaySpace.WorldSpaceEntities);
+            renderTarget ??= viewport.RenderTarget;
+            if (!lowerLevelsOnly)
+                RenderOverlays(viewport, OverlaySpace.WorldSpaceBelowEntities, worldAABB, worldBounds);
+            IReadOnlyList<Overlay> worldOverlays = lowerLevelsOnly
+                ? Array.Empty<Overlay>()
+                : GetOverlaysForSpace(OverlaySpace.WorldSpaceEntities);
 
             var spriteSystem = _entityManager.System<SpriteSystem>();
-            GetSprites(mapId, viewport, eye, worldBounds, out var indexList);
+            GetSprites(mapId, viewport, eye, worldBounds, out var indexList, lowerLevelsOnly);
 
             var screenSize = viewport.Size;
             var overlayIndex = 0;
@@ -334,7 +338,7 @@ namespace Robust.Client.Graphics.Clyde
                     if (entry.Sprite.GetScreenTexture && entry.Sprite.PostShader != null)
                     {
                         FlushRenderQueue();
-                        var tex = CopyScreenTexture(viewport.RenderTarget);
+                        var tex = CopyScreenTexture(renderTarget);
                         if (tex == null)
                             exit = true;
                         else
@@ -389,7 +393,7 @@ namespace Robust.Client.Graphics.Clyde
                     var oldProj = _currentMatrixProj;
                     var oldView = _currentMatrixView;
 
-                    _renderHandle.UseRenderTarget(viewport.RenderTarget);
+                    _renderHandle.UseRenderTarget(renderTarget);
                     _renderHandle.Viewport(Box2i.FromDimensions(Vector2i.Zero, screenSize));
 
                     _renderHandle.UseShader(entry.Sprite.PostShader);
@@ -529,6 +533,31 @@ namespace Robust.Client.Graphics.Clyde
                     using (_prof.Group("Lights"))
                     {
                         DrawLightsAndFov(viewport, worldBounds, worldAABB, eye);
+                    }
+
+                    var lowerLevelGrids = new List<Entity<MapGridComponent>>();
+                    _mapManager.FindGridsIntersecting(mapId, worldBounds, ref lowerLevelGrids);
+                    if (lowerLevelGrids.Any(grid => _transformSystem.GetMapCoordinates(grid.Owner).Z < eye.Position.Z))
+                    {
+                        RenderInRenderTarget(viewport.LowerLevelsRenderTarget, () =>
+                        {
+                            CalcWorldMatrices(viewport.LowerLevelsRenderTarget.Size, viewport.RenderScale, eye, out var lowerProj, out var lowerView);
+                            SetProjViewFull(lowerProj, lowerView);
+                            _renderHandle.SetModelTransform(Matrix3x2.Identity);
+                            _drawGrids(viewport, worldAABB, worldBounds, eye, lowerLevelsOnly: true);
+                            DrawEntities(viewport, worldBounds, worldAABB, eye, lowerLevelsOnly: true, renderTarget: viewport.LowerLevelsRenderTarget);
+                        }, Color.Transparent);
+
+                        BlurRenderTarget(viewport, viewport.LowerLevelsRenderTarget, viewport.LowerLevelsBlurTarget, eye, 5f);
+                        RenderInRenderTarget(viewport.RenderTarget, () =>
+                        {
+                            _renderHandle.UseShader(null);
+                            _renderHandle.SetModelTransform(Matrix3x2.Identity);
+                            _renderHandle.DrawingHandleScreen.DrawTexture(
+                                viewport.LowerLevelsRenderTarget.Texture,
+                                Vector2.Zero,
+                                Color.White);
+                        });
                     }
 
                     using (_prof.Group("Overlays WSBW"))

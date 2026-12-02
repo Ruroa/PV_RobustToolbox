@@ -107,6 +107,9 @@ public sealed partial class RayCastSystem
     /// </summary>
     private static float RayCastCallback(RayCastInput input, FixtureProxy proxy, ref WorldRayCastContext worldContext)
     {
+        if (worldContext.Z is { } z && worldContext.System._transform.GetMapCoordinates(proxy.Entity).Z != z)
+            return input.MaxFraction;
+
         if ((proxy.Fixture.CollisionLayer & worldContext.Filter.MaskBits) == 0 && (proxy.Fixture.CollisionMask & worldContext.Filter.LayerBits) == 0)
         {
             return input.MaxFraction;
@@ -691,6 +694,7 @@ internal ref struct WorldRayCastContext
     public float Fraction;
 
     public RayResult Result;
+    public int? Z;
 }
 
 internal ref struct ShapeCastPairInput

@@ -1403,10 +1403,10 @@ public abstract partial class SharedMapSystem
 
         if (!_gridQuery.TryGetComponent(uid, out var grid))
         {
-            return new EntityCoordinates(GetMapOrInvalid(posWorld.MapId), new Vector2(posWorld.X, posWorld.Y));
+            return new EntityCoordinates(GetMapOrInvalid(posWorld.MapId), new Vector2(posWorld.X, posWorld.Y), posWorld.Z);
         }
 
-        return new EntityCoordinates(uid, WorldToLocal(uid, grid, posWorld.Position));
+        return new EntityCoordinates(uid, WorldToLocal(uid, grid, posWorld.Position), posWorld.Z - _transform.GetWorldZ(_xformQuery.GetComponent(uid)));
     }
 
     public Vector2 LocalToWorld(EntityUid uid, MapGridComponent grid, Vector2 posLocal)

@@ -32,6 +32,8 @@ namespace Robust.Shared.GameObjects
 
         [DataField("pos")] internal Vector2 _localPosition = Vector2.Zero; // holds offset from parent
 
+        [DataField("z")] internal int _localZ;
+
         [DataField("rot")] internal Angle _localRotation; // local rotation
 
         [DataField("noRot")] internal bool _noLocalRotation;
@@ -310,7 +312,7 @@ namespace Robust.Shared.GameObjects
             get
             {
                 var valid = _parent.IsValid();
-                return new EntityCoordinates(valid ? _parent : Owner, valid ? LocalPosition : Vector2.Zero);
+                return new EntityCoordinates(valid ? _parent : Owner, valid ? LocalPosition : Vector2.Zero, valid ? LocalZ : 0);
             }
             [Obsolete("Use the system's setter method instead.")]
             set => _entMan.EntitySysManager.GetEntitySystem<SharedTransformSystem>().SetCoordinates(Owner, this, value);
@@ -322,7 +324,7 @@ namespace Robust.Shared.GameObjects
         /// </summary>
         [ViewVariables(VVAccess.ReadWrite)]
         [Obsolete("Use TransformSystem.GetMapCoordinates")]
-        public MapCoordinates MapPosition => new(WorldPosition, MapID);
+        public MapCoordinates MapPosition => new(WorldPosition, MapID, _entMan.System<SharedTransformSystem>().GetWorldZ(this));
 
         /// <summary>
         ///     Local offset of this entity relative to its parent
@@ -353,7 +355,32 @@ namespace Robust.Shared.GameObjects
                 if (!Initialized)
                     return;
 
-                _entMan.System<SharedTransformSystem>().RaiseMoveEvent((Owner, this, meta), oldParent, oldPos, _localRotation, MapUid);
+                _entMan.System<SharedTransformSystem>().RaiseMoveEvent((Owner, this, meta), oldParent, oldPos, _localRotation, MapUid, oldZ: _localZ);
+            }
+        }
+
+        /// <summary>
+        ///     Discrete level offset relative to this entity's parent.
+        /// </summary>
+        [ViewVariables(VVAccess.ReadWrite)]
+        public int LocalZ
+        {
+            get => _localZ;
+            [Obsolete("Use the system method instead")]
+            set
+            {
+                if (_localZ == value || Anchored)
+                    return;
+
+                var oldParent = _parent;
+                var oldPos = _localPosition;
+                var oldZ = _localZ;
+                _localZ = value;
+                var meta = _entMan.GetComponent<MetaDataComponent>(Owner);
+                _entMan.Dirty(Owner, this, meta);
+
+                if (Initialized)
+                    _entMan.System<SharedTransformSystem>().RaiseMoveEvent((Owner, this, meta), oldParent, oldPos, _localRotation, MapUid, oldZ: oldZ);
             }
         }
 

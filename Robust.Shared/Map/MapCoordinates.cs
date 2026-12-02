@@ -28,6 +28,11 @@ namespace Robust.Shared.Map
         public readonly MapId MapId;
 
         /// <summary>
+        ///     Discrete vertical level within the map.
+        /// </summary>
+        public readonly int Z;
+
+        /// <summary>
         ///     World position on the X axis.
         /// </summary>
         public float X => Position.X;
@@ -42,10 +47,11 @@ namespace Robust.Shared.Map
         /// </summary>
         /// <param name="position">World position coordinates.</param>
         /// <param name="mapId">Map identifier relevant to this position.</param>
-        public MapCoordinates(Vector2 position, MapId mapId)
+        public MapCoordinates(Vector2 position, MapId mapId, int z = 0)
         {
             Position = position;
             MapId = mapId;
+            Z = z;
         }
 
         /// <summary>
@@ -54,13 +60,13 @@ namespace Robust.Shared.Map
         /// <param name="x">World position coordinate on the X axis.</param>
         /// <param name="y">World position coordinate on the Y axis.</param>
         /// <param name="mapId">Map identifier relevant to this position.</param>
-        public MapCoordinates(float x, float y, MapId mapId)
-            : this(new Vector2(x, y), mapId) { }
+        public MapCoordinates(float x, float y, MapId mapId, int z = 0)
+            : this(new Vector2(x, y), mapId, z) { }
 
         /// <inheritdoc />
         public override string ToString()
         {
-            return $"Map={MapId}, X={Position.X:N2}, Y={Position.Y:N2}";
+            return $"Map={MapId}, X={Position.X:N2}, Y={Position.Y:N2}, Z={Z}";
         }
 
         public string ToString(string? format, IFormatProvider? formatProvider)
@@ -77,7 +83,7 @@ namespace Robust.Shared.Map
             return FormatHelpers.TryFormatInto(
                 destination,
                 out charsWritten,
-                $"Map={MapId}, X={Position.X:N2}, Y={Position.Y:N2}");
+                $"Map={MapId}, X={Position.X:N2}, Y={Position.Y:N2}, Z={Z}");
         }
 
         /// <summary>
@@ -88,7 +94,7 @@ namespace Robust.Shared.Map
         /// <returns>True if the two points are within a given range.</returns>
         public bool InRange(MapCoordinates otherCoords, float range)
         {
-            if (otherCoords.MapId != MapId)
+            if (otherCoords.MapId != MapId || otherCoords.Z != Z)
             {
                 return false;
             }
@@ -127,7 +133,7 @@ namespace Robust.Shared.Map
         /// <returns>A copy of these coordinates, but offset.</returns>
         public MapCoordinates Offset(Vector2 offset)
         {
-            return new MapCoordinates(Position + offset, MapId);
+            return new MapCoordinates(Position + offset, MapId, Z);
         }
 
         /// <summary>

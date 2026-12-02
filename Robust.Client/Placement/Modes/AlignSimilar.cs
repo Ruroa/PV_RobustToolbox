@@ -71,7 +71,7 @@ namespace Robust.Client.Placement.Modes
             var closestSide =
                 (from Vector2 side in sides orderby (side - MouseCoords.Position).LengthSquared() select side).First();
 
-            MouseCoords = new EntityCoordinates(MouseCoords.EntityId, MouseCoords.Position);
+            MouseCoords = new EntityCoordinates(MouseCoords.EntityId, MouseCoords.Position, MouseCoords.Z);
         }
 
         public override bool IsValidPosition(EntityCoordinates position)

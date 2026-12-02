@@ -352,12 +352,12 @@ namespace Robust.Client.Graphics.Clyde
             Box2 expandedBounds;
             using (_prof.Group("LightsToRender"))
             {
-                (count, expandedBounds) = GetLightsToRender(mapId, worldBounds, worldAABB);
+                (count, expandedBounds) = GetLightsToRender(mapId, eye.Position.Z, worldBounds, worldAABB);
             }
 
             eye.GetViewMatrixNoOffset(out var eyeTransform, eye.Scale);
 
-            UpdateOcclusionGeometry(mapId, expandedBounds, eyeTransform);
+            UpdateOcclusionGeometry(mapId, eye.Position.Z, expandedBounds, eyeTransform);
 
             DrawFov(viewport, eye);
 
@@ -572,7 +572,8 @@ namespace Robust.Client.Graphics.Clyde
             int count,
             int shadowCastingCount,
             EntityQuery<TransformComponent> xforms,
-            Box2 worldAABB) state,
+            Box2 worldAABB,
+            int z) state,
             in ComponentTreeEntry<PointLightComponent> value)
         {
             ref var count = ref state.count;
@@ -583,6 +584,9 @@ namespace Robust.Client.Graphics.Clyde
                 return false;
 
             var (light, transform) = value;
+            if (state.clyde._transformSystem.GetMapCoordinates(value.Uid).Z > state.z)
+                return true;
+
             var (lightPos, rot) = state.clyde._transformSystem.GetWorldPositionRotation(transform, state.xforms);
             lightPos += rot.RotateVec(light.Offset);
             var circle = new Circle(lightPos, light.Radius);
@@ -626,12 +630,13 @@ namespace Robust.Client.Graphics.Clyde
 
         private (int count, Box2 expandedBounds) GetLightsToRender(
             MapId map,
+            int z,
             in Box2Rotated worldBounds,
             in Box2 worldAABB)
         {
             // Use worldbounds for this one as we only care if the light intersects our actual bounds
             var xforms = _entityManager.GetEntityQuery<TransformComponent>();
-            var state = (this, count: 0, shadowCastingCount: 0, xforms, worldAABB);
+            var state = (this, count: 0, shadowCastingCount: 0, xforms, worldAABB, z);
             var lightAabb = worldAABB.Enlarged(_maxLightRadius);
 
             foreach (var (uid, comp) in _lightTreeSystem.GetIntersectingTrees(map, lightAabb))
@@ -945,7 +950,7 @@ namespace Robust.Client.Graphics.Clyde
             _drawQuad(Vector2.Zero, Vector2.One, Matrix3x2.Identity, fovShader);
         }
 
-        private void UpdateOcclusionGeometry(MapId map, Box2 expandedBounds, Matrix3x2 eyeTransform)
+        private void UpdateOcclusionGeometry(MapId map, int z, Box2 expandedBounds, Matrix3x2 eyeTransform)
         {
             using var _ = _prof.Group("UpdateOcclusionGeometry");
             using var _p = DebugGroup(nameof(UpdateOcclusionGeometry));
@@ -989,6 +994,9 @@ namespace Robust.Client.Graphics.Clyde
                         {
                             return true;
                         }
+
+                        if (_transformSystem.GetMapCoordinates(entry.Uid).Z > z)
+                            return true;
 
                         if (ami >= amiMax)
                             return false;
@@ -1172,6 +1180,8 @@ namespace Robust.Client.Graphics.Clyde
             var lightMapSizeQuart = GetLightMapSize(viewport.Size, true);
 
             viewport.LightRenderTarget?.Dispose();
+            viewport.LowerLevelsRenderTarget?.Dispose();
+            viewport.LowerLevelsBlurTarget?.Dispose();
             viewport.WallMaskRenderTarget?.Dispose();
             viewport.WallBleedIntermediateRenderTarget1?.Dispose();
             viewport.WallBleedIntermediateRenderTarget2?.Dispose();
@@ -1179,6 +1189,16 @@ namespace Robust.Client.Graphics.Clyde
                 ? RenderTargetColorFormat.R11FG11FB10F
                 : RenderTargetColorFormat.Rgba8;
             var lightMapSampleParameters = new TextureSampleParameters { Filter = true };
+
+            viewport.LowerLevelsRenderTarget = CreateRenderTarget(viewport.Size,
+                new RenderTargetFormatParameters(RenderTargetColorFormat.Rgba8Srgb, true),
+                lightMapSampleParameters,
+                $"{viewport.Name}-{nameof(viewport.LowerLevelsRenderTarget)}");
+
+            viewport.LowerLevelsBlurTarget = CreateRenderTarget(viewport.Size,
+                new RenderTargetFormatParameters(RenderTargetColorFormat.Rgba8Srgb, true),
+                lightMapSampleParameters,
+                $"{viewport.Name}-{nameof(viewport.LowerLevelsBlurTarget)}");
 
             viewport.WallMaskRenderTarget = CreateRenderTarget(viewport.Size, RenderTargetColorFormat.R8,
                 name: $"{viewport.Name}-{nameof(viewport.WallMaskRenderTarget)}");

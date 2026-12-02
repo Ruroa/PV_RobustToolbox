@@ -49,7 +49,7 @@ namespace Robust.Client.Graphics.Clyde
             }
         }
 
-        private void _drawGrids(Viewport viewport, Box2 worldAABB, Box2Rotated worldBounds, IEye eye)
+        private void _drawGrids(Viewport viewport, Box2 worldAABB, Box2Rotated worldBounds, IEye eye, bool lowerLevelsOnly = false)
         {
             var mapId = eye.Position.MapId;
             if (!_mapManager.MapExists(mapId))
@@ -60,6 +60,7 @@ namespace Robust.Client.Graphics.Clyde
 
             _grids.Clear();
             _mapManager.FindGridsIntersecting(mapId, worldBounds, ref _grids);
+            _grids.Sort((a, b) => _transformSystem.GetMapCoordinates(a.Owner).Z.CompareTo(_transformSystem.GetMapCoordinates(b.Owner).Z));
 
             var requiresFlush = true;
             GLShaderProgram gridProgram = default!;
@@ -68,6 +69,10 @@ namespace Robust.Client.Graphics.Clyde
 
             foreach (var mapGrid in _grids)
             {
+                var gridZ = _transformSystem.GetMapCoordinates(mapGrid.Owner).Z;
+                if (lowerLevelsOnly ? gridZ >= eye.Position.Z : gridZ != eye.Position.Z)
+                    continue;
+
                 if (!_mapChunkData.TryGetValue(mapGrid, out var data))
                 {
                     continue;

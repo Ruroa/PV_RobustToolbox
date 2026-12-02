@@ -60,7 +60,7 @@ public abstract partial class SharedTransformSystem
             xform = XformQuery.GetComponent(xform.ParentUid);
             pos = xform._localRotation.RotateVec(pos) + xform._localPosition;
         }
-        return new MapCoordinates(pos, xform.MapID);
+        return new MapCoordinates(pos, xform.MapID, coordinates.Z + GetWorldZ(xform));
     }
 
     /// <summary>
@@ -126,7 +126,7 @@ public abstract partial class SharedTransformSystem
         }
 
         var localPos = Vector2.Transform(coordinates.Position, GetInvWorldMatrix(entity.Comp));
-        return new EntityCoordinates(entity, localPos);
+        return new EntityCoordinates(entity, localPos, coordinates.Z - GetWorldZ(entity.Comp));
     }
 
     /// <summary>
@@ -192,7 +192,7 @@ public abstract partial class SharedTransformSystem
             return false;
 
         if (coordA.EntityId == coordB.EntityId)
-            return (coordA.Position - coordB.Position).LengthSquared() < range * range;
+            return coordA.Z == coordB.Z && (coordA.Position - coordB.Position).LengthSquared() < range * range;
 
         var mapA = ToMapCoordinates(coordA, logError:false);
         var mapB = ToMapCoordinates(coordB, logError:false);
@@ -218,13 +218,13 @@ public abstract partial class SharedTransformSystem
             return false;
 
         if (entA.Comp.ParentUid == entB.Comp.ParentUid)
-            return (entA.Comp.LocalPosition - entB.Comp.LocalPosition).LengthSquared() < range * range;
+            return entA.Comp.LocalZ == entB.Comp.LocalZ && (entA.Comp.LocalPosition - entB.Comp.LocalPosition).LengthSquared() < range * range;
 
         if (entA.Comp.ParentUid == entB.Owner)
-            return entA.Comp.LocalPosition.LengthSquared() < range * range;
+            return entA.Comp.LocalZ == 0 && entA.Comp.LocalPosition.LengthSquared() < range * range;
 
         if (entB.Comp.ParentUid == entA.Owner)
-            return entB.Comp.LocalPosition.LengthSquared() < range * range;
+            return entB.Comp.LocalZ == 0 && entB.Comp.LocalPosition.LengthSquared() < range * range;
 
         var mapA = GetMapCoordinates(entA!);
         var mapB = GetMapCoordinates(entB!);

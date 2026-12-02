@@ -29,6 +29,11 @@ namespace Robust.Shared.Map
         public readonly Vector2 Position;
 
         /// <summary>
+        ///     Discrete level offset from the relative entity.
+        /// </summary>
+        public readonly int Z;
+
+        /// <summary>
         ///     Location of the X axis local to the entity.
         /// </summary>
         public float X => Position.X;
@@ -42,6 +47,7 @@ namespace Robust.Shared.Map
         {
             EntityId = EntityUid.Invalid;
             Position = Vector2.Zero;
+            Z = 0;
         }
 
         /// <summary>
@@ -49,16 +55,18 @@ namespace Robust.Shared.Map
         /// </summary>
         /// <param name="entityId">ID of the entity that this position is relative to.</param>
         /// <param name="position">Position in the entity's local space.</param>
-        public EntityCoordinates(EntityUid entityId, Vector2 position)
+        public EntityCoordinates(EntityUid entityId, Vector2 position, int z = 0)
         {
             EntityId = entityId;
             Position = position;
+            Z = z;
         }
 
-        public EntityCoordinates(EntityUid entityId, float x, float y)
+        public EntityCoordinates(EntityUid entityId, float x, float y, int z = 0)
         {
             EntityId = entityId;
             Position = new Vector2(x, y);
+            Z = z;
         }
 
         /// <summary>
@@ -133,7 +141,7 @@ namespace Robust.Shared.Map
         /// <returns>A new set of EntityCoordinates with the specified position and same <see cref="EntityId"/> as this one.</returns>
         public EntityCoordinates WithPosition(Vector2 newPosition)
         {
-            return new(EntityId, newPosition);
+            return new(EntityId, newPosition, Z);
         }
 
         /// <summary>
@@ -221,7 +229,7 @@ namespace Robust.Shared.Map
         [Pure]
         public EntityCoordinates Offset(Vector2 position)
         {
-            return new(EntityId, Position + position);
+            return new(EntityId, Position + position, Z);
         }
 
         /// <summary>
@@ -300,6 +308,9 @@ namespace Robust.Shared.Map
 
             if (EntityId == otherCoordinates.EntityId)
             {
+                if (Z != otherCoordinates.Z)
+                    return false;
+
                 delta = Position - otherCoordinates.Position;
                 return true;
             }
@@ -307,7 +318,7 @@ namespace Robust.Shared.Map
             var mapCoordinates = transformSystem.ToMapCoordinates(this);
             var otherMapCoordinates = transformSystem.ToMapCoordinates(otherCoordinates);
 
-            if (mapCoordinates.MapId != otherMapCoordinates.MapId)
+            if (mapCoordinates.MapId != otherMapCoordinates.MapId || mapCoordinates.Z != otherMapCoordinates.Z)
                 return false;
 
             delta = mapCoordinates.Position - otherMapCoordinates.Position;
@@ -325,7 +336,7 @@ namespace Robust.Shared.Map
             if(left.EntityId != right.EntityId)
                 throw new ArgumentException("Can't sum EntityCoordinates with different relative entities.");
 
-            return new EntityCoordinates(left.EntityId, left.Position + right.Position);
+            return new EntityCoordinates(left.EntityId, left.Position + right.Position, left.Z + right.Z);
         }
 
         /// <summary>
@@ -337,7 +348,7 @@ namespace Robust.Shared.Map
             if(left.EntityId != right.EntityId)
                 throw new ArgumentException("Can't subtract EntityCoordinates with different relative entities.");
 
-            return new EntityCoordinates(left.EntityId, left.Position - right.Position);
+            return new EntityCoordinates(left.EntityId, left.Position - right.Position, left.Z - right.Z);
         }
 
         /// <summary>
@@ -349,7 +360,7 @@ namespace Robust.Shared.Map
             if(left.EntityId != right.EntityId)
                 throw new ArgumentException("Can't multiply EntityCoordinates with different relative entities.");
 
-            return new EntityCoordinates(left.EntityId, left.Position * right.Position);
+            return new EntityCoordinates(left.EntityId, left.Position * right.Position, left.Z * right.Z);
         }
 
         /// <summary>
@@ -358,7 +369,7 @@ namespace Robust.Shared.Map
         /// <exception cref="ArgumentException">When the relative entities aren't the same</exception>
         public static EntityCoordinates operator *(EntityCoordinates left, float right)
         {
-            return new(left.EntityId, left.Position * right);
+            return new(left.EntityId, left.Position * right, left.Z);
         }
 
         /// <summary>
@@ -367,7 +378,7 @@ namespace Robust.Shared.Map
         /// <exception cref="ArgumentException">When the relative entities aren't the same</exception>
         public static EntityCoordinates operator *(EntityCoordinates left, int right)
         {
-            return new(left.EntityId, left.Position * right);
+            return new(left.EntityId, left.Position * right, left.Z);
         }
 
         #endregion
