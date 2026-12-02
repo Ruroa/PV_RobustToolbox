@@ -1076,7 +1076,10 @@ namespace Robust.Shared.CompNetworkGenerator
                     if (source == null)
                         continue;
 
-                    context.AddSource($"{classType.Name}_CompNetwork.g.cs", SourceText.From(source, Encoding.UTF8));
+                    // Component names can collide across content namespaces in merged forks.
+                    // Include the namespace so each generated hint name remains unique.
+                    var hintName = $"{classType.ContainingNamespace.ToDisplayString().Replace('.', '_')}_{classType.Name}_CompNetwork.g.cs";
+                    context.AddSource(hintName, SourceText.From(source, Encoding.UTF8));
                 }
                 catch (Exception e)
                 {
