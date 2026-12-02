@@ -13,11 +13,12 @@
     <PackageReference Include="Moq" />
     <PackageReference Include="NUnit"/>
     <PackageReference Include="NUnit3TestAdapter"/>
+    <PackageReference Include="Microsoft.Testing.Extensions.Retry"/>
     <PackageReference Include="NUnit.Analyzers"/>
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\NetSerializer\NetSerializer\NetSerializer.csproj" />
+    <PackageReference Include="SpaceWizards.NetSerializer" />
     <ProjectReference Include="..\Robust.Client\Robust.Client.csproj" />
     <ProjectReference Include="..\Robust.Server.Testing\Robust.Server.Testing.csproj" />
     <ProjectReference Include="..\Robust.Server\Robust.Server.csproj" />

@@ -42,6 +42,7 @@ public sealed partial class DebugConsole
 
     private void InitCompletions()
     {
+        CommandBar.InvokeOnHistorySelect = false; // Scrolling history does not enter into completion.
         CommandBar.OnFocusExit += CommandBarOnOnFocusExit;
         CommandBar.OnTextChanged += CommandBarOnTextChanged;
     }
@@ -284,7 +285,7 @@ public sealed partial class DebugConsole
     private CompletionOption[] FilterCompletions(IEnumerable<CompletionOption> completions, string curTyping)
     {
         return completions
-            .Where(c => c.Value.Contains(curTyping, StringComparison.CurrentCultureIgnoreCase))
+            .Where(c => c.Value.Contains(curTyping, StringComparison.CurrentCultureIgnoreCase) || (c.Flags & CompletionOptionFlags.NoFilter) != 0x0)
             .OrderByDescending(c => c.Value.StartsWith(curTyping, StringComparison.CurrentCultureIgnoreCase))
             .ToArray();
     }
@@ -363,10 +364,21 @@ public sealed partial class DebugConsole
         var (completion, _, completionFlags) = _compFiltered[index];
         var (_, _, lastRange, _) = CalcTypingArgs();
 
-        // Replace the full word from the start.
-        // This means that letter casing will match the completion suggestion.
-        CommandBar.CursorPosition = lastRange.end;
-        CommandBar.SelectionStart = lastRange.start;
+        if ((completionFlags & CompletionOptionFlags.AppendOnly) != 0)
+        {
+            // Starlight begin
+            var cursor = CommandBar.CursorPosition;
+            var overlap = MatchingPrefixLength(CommandBar.Text, Math.Max(0, lastRange.start), cursor, completion);
+            CommandBar.SelectionStart = cursor - overlap;
+            // Starlight end
+        }
+        else
+        {
+            // Replace the full word from the start.
+            // This means that letter casing will match the completion suggestion.
+            CommandBar.CursorPosition = lastRange.end;
+            CommandBar.SelectionStart = lastRange.start;
+        }
 
         var insertValue = (completionFlags & CompletionOptionFlags.NoEscape) == 0
             ? CommandParsing.Escape(completion)

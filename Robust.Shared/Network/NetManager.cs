@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -136,7 +137,7 @@ namespace Robust.Shared.Network
         private readonly List<NetPeerData> _netPeers = new();
 
         // Client connect happens during status changed and such callbacks, so we need to defer deletion of these.
-        private readonly List<NetPeer> _toCleanNetPeers = new();
+        private readonly ConcurrentQueue<NetPeer> _toCleanNetPeers = new();
 
         private readonly Dictionary<NetConnection, TaskCompletionSource<object?>> _awaitingDisconnect
             = new();
@@ -281,6 +282,7 @@ namespace Robust.Shared.Network
             _config.OnValueChanged(CVars.NetRapidConnectionDecay, RapidConnectionDecayChanged);
             _config.OnValueChanged(CVars.NetMaxFragmentReassemblyBytesPerConnection, MaxFragmentReassemblyBytesPerConnectionChanged);
             _config.OnValueChanged(CVars.NetFragmentGroupTimeout, FragmentGroupTimeoutChanged);
+            _config.OnValueChanged(CVars.NetMaxFragmentReassemblyBytes, MaxFragmentReassemblyBytesChanged); // Starlight-edit
 
             _config.OnValueChanged(CVars.NetVerbose, NetVerboseChanged);
             _config.OnValueChanged(CVars.NetLogging, NetLoggingChanged);
@@ -424,6 +426,14 @@ namespace Robust.Shared.Network
                 netPeer.Peer.Configuration.FragmentGroupTimeout = timeout;
             }
         }
+
+        // Starlight start
+        private void MaxFragmentReassemblyBytesChanged(int limit)
+        {
+            foreach (var netPeer in _netPeers)
+                netPeer.Peer.Configuration.MaximumFragmentReassemblyBytes = limit;
+        }
+        // Starlight end
 
         private void OnAuthModeChanged(int mode)
         {
@@ -615,6 +625,7 @@ namespace Robust.Shared.Network
             _config.UnsubValueChanged(CVars.NetRapidConnectionDecay, RapidConnectionDecayChanged);
             _config.UnsubValueChanged(CVars.NetMaxFragmentReassemblyBytesPerConnection, MaxFragmentReassemblyBytesPerConnectionChanged);
             _config.UnsubValueChanged(CVars.NetFragmentGroupTimeout, FragmentGroupTimeoutChanged);
+            _config.UnsubValueChanged(CVars.NetMaxFragmentReassemblyBytes, MaxFragmentReassemblyBytesChanged); // Starlight-edit
 
             _serializer.ClientHandshakeComplete -= OnSerializerOnClientHandshakeComplete;
 
@@ -721,14 +732,9 @@ namespace Robust.Shared.Network
                 */
             }
 
-            if (_toCleanNetPeers.Count != 0)
+            while (_toCleanNetPeers.TryDequeue(out var peer))
             {
-                foreach (var peer in _toCleanNetPeers)
-                {
-                    _netPeers.RemoveAll(p => p.Peer == peer);
-                }
-
-                _toCleanNetPeers.Clear();
+                _netPeers.RemoveAll(p => p.Peer == peer);
             }
 
             SentMessagesMetrics.IncTo(sentMessages);
@@ -788,6 +794,8 @@ namespace Robust.Shared.Network
                 NetIncomingMessageType.ErrorMessage,
                 _config.GetCVar(CVars.NetLidgrenLogError));
 
+            netConfig.DisableMessageType(NetIncomingMessageType.DiscoveryRequest | NetIncomingMessageType.DiscoveryResponse); // Starlight-edit
+
             netConfig.LogRateLimiterEnabled = _config.GetCVar(CVars.NetLidgrenLogRateLimit);
             netConfig.LogRateLimitTargets = (NetLogRateLimitTarget) _config.GetCVar(CVars.NetLidgrenLogRateLimitTargets);
             netConfig.LogRateLimitBurst = _config.GetCVar(CVars.NetLidgrenLogRateLimitBurst);
@@ -846,6 +854,7 @@ namespace Robust.Shared.Network
             netConfig.ExpandMTUFailAttempts = _config.GetCVar(CVars.NetMtuExpandFailAttempts);
             netConfig.MaximumFragmentReassemblyBytesPerConnection = _config.GetCVar(CVars.NetMaxFragmentReassemblyBytesPerConnection);
             netConfig.FragmentGroupTimeout = _config.GetCVar(CVars.NetFragmentGroupTimeout);
+            netConfig.MaximumFragmentReassemblyBytes = _config.GetCVar(CVars.NetMaxFragmentReassemblyBytes); // Starlight-edit
 
             return netConfig;
         }
@@ -1137,11 +1146,7 @@ namespace Robust.Shared.Network
             var instance = (NetMessage) Activator.CreateInstance(type)!;
             instance.MsgChannel = channel;
 
-            if (!_bandwidthUsage.TryGetValue(type, out var bandwidth))
-            {
-                bandwidth = 0;
-            }
-
+            var bandwidth = _bandwidthUsage.GetValueOrDefault(type, 0);
             _bandwidthUsage[type] = bandwidth + msg.LengthBytes;
 
             try

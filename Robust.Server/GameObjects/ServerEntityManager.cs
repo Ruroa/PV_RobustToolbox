@@ -141,7 +141,11 @@ namespace Robust.Server.GameObjects
         /// <inheritdoc />
         public event EventHandler<object>? ReceivedSystemMessage;
 
-        private readonly PriorityQueue<MsgEntity> _queue = new(new MessageSequenceComparer());
+        private readonly PriorityQueue<(ulong arrival, MsgEntity msg)> _queue = new(new MessageSequenceComparer());
+
+        // PriorityQueue isn't stable, and non-predicted messages all have Sequence 0.
+        // Without this, same-tick messages from a client could be dispatched in a different order than they were sent.
+        private ulong _incomingMsgSequence;
 
         private readonly Dictionary<ICommonSession, uint> _lastProcessedSequencesCmd =
             new();
@@ -156,6 +160,7 @@ namespace Robust.Server.GameObjects
             _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
 
             _configurationManager.OnValueChanged(CVars.NetLogLateMsg, b => _logLateMsgs = b, true);
+            InitializeNetEventMetrics(); // Starlight-edit
         }
 
         /// <inheritdoc />
@@ -165,9 +170,13 @@ namespace Robust.Server.GameObjects
 
             using (_entityNetHistogram?.NewTimer())
             {
-                while (_queue.Count != 0 && _queue.Peek().SourceTick <= _gameTiming.CurTick)
+                while (_queue.Count != 0 && _queue.Peek().msg.SourceTick <= _gameTiming.CurTick)
                 {
-                    DispatchEntityNetworkMessage(_queue.Take());
+                    // Starlight-start
+                    var message = _queue.Take().msg;
+                    DequeuedEntityNetworkMessage(message);
+                    DispatchEntityNetworkMessage(message);
+                    // Starlight-end
                 }
             }
 
@@ -201,6 +210,7 @@ namespace Robust.Server.GameObjects
             if (recordReplay)
                 _replay.RecordServerMessage(message);
 
+            CountOutgoingNetEvent(message, _networkManager.ChannelCount); // Starlight-edit
             _networkManager.ServerSendToAll(newMsg);
         }
 
@@ -212,6 +222,7 @@ namespace Robust.Server.GameObjects
             newMsg.SystemMessage = message;
             newMsg.SourceTick = _gameTiming.CurTick;
 
+            CountOutgoingNetEvent(message, 1); // Starlight-edit
             _networkManager.ServerSendMessage(newMsg, targetConnection);
         }
 
@@ -234,8 +245,44 @@ namespace Robust.Server.GameObjects
                 }
             }
 
-            _queue.Add(message);
+            // Starlight-start: SourceTick is client controlled, a far future tick kept the message queued forever
+            var maxTick = _gameTiming.CurTick + (uint) (_gameTiming.TickRate * MaxEntityMessageFutureSeconds);
+            if (message.SourceTick > maxTick)
+                message.SourceTick = maxTick;
+
+            var queued = _queuedEntityMessages.GetValueOrDefault(message.MsgChannel) + 1;
+            if (queued > MaxQueuedEntityMessagesPerChannel)
+            {
+                _netEntSawmill.Warning($"Too many queued MsgEntity from {message.MsgChannel.UserName}, disconnecting");
+                message.MsgChannel.Disconnect("Too many queued entity messages");
+                return;
+            }
+
+            _queuedEntityMessages[message.MsgChannel] = queued;
+            // Starlight-end
+
+            // Tag each message with an increasing arrival number, so ties keep the order they came in
+            _queue.Add((++_incomingMsgSequence, message));
         }
+
+        // Starlight-start
+        private const float MaxEntityMessageFutureSeconds = 2f;
+        private const int MaxQueuedEntityMessagesPerChannel = 1024;
+
+        private readonly Dictionary<INetChannel, int> _queuedEntityMessages = new();
+
+        private void DequeuedEntityNetworkMessage(MsgEntity message)
+        {
+            var channel = message.MsgChannel;
+            if (!_queuedEntityMessages.TryGetValue(channel, out var queued))
+                return;
+
+            if (queued <= 1 || !channel.IsConnected)
+                _queuedEntityMessages.Remove(channel);
+            else
+                _queuedEntityMessages[channel] = queued - 1;
+        }
+        // Starlight-end
 
         private void DispatchEntityNetworkMessage(MsgEntity message)
         {
@@ -263,6 +310,7 @@ namespace Robust.Server.GameObjects
                 {
                     case EntityMessageType.SystemMessage:
                         var msg = message.SystemMessage;
+                        CountIncomingNetEvent(msg); // Starlight-edit
                         var sessionType = typeof(EntitySessionMessage<>).MakeGenericType(msg.GetType());
                         var sessionMsg =
                             Activator.CreateInstance(sessionType, new EntitySessionEventArgs(player), msg)!;
@@ -293,20 +341,18 @@ namespace Robust.Server.GameObjects
             }
         }
 
-        internal sealed class MessageSequenceComparer : IComparer<MsgEntity>
+        internal sealed class MessageSequenceComparer : IComparer<(ulong arrival, MsgEntity msg)>
         {
-            public int Compare(MsgEntity? x, MsgEntity? y)
+            public int Compare((ulong arrival, MsgEntity msg) x, (ulong arrival, MsgEntity msg) y)
             {
-                DebugTools.AssertNotNull(x);
-                DebugTools.AssertNotNull(y);
+                // Earliest first: by tick, then by sequence, then by arrival.
+                var cmp = y.msg.SourceTick.CompareTo(x.msg.SourceTick);
+                if (cmp == 0)
+                    cmp = y.msg.Sequence.CompareTo(x.msg.Sequence);
+                if (cmp == 0)
+                    cmp = y.arrival.CompareTo(x.arrival);
 
-                var cmp = y!.SourceTick.CompareTo(x!.SourceTick);
-                if (cmp != 0)
-                {
-                    return cmp;
-                }
-
-                return y.Sequence.CompareTo(x.Sequence);
+                return cmp;
             }
         }
 

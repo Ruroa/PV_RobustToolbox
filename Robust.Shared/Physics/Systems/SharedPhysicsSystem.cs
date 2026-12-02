@@ -31,14 +31,14 @@ namespace Robust.Shared.Physics.Systems
             "Amount of time spent running a controller's UpdateBeforeSolve", new HistogramConfiguration
             {
                 LabelNames = new[] {"controller"},
-                Buckets = Histogram.ExponentialBuckets(0.000_001, 1.5, 25)
+                Buckets = Histogram.ExponentialBuckets(0.000_001, 1.5, 30)
             });
 
         public static readonly Histogram TickUsageControllerAfterSolveHistogram = Metrics.CreateHistogram("robust_entity_physics_controller_after_solve",
             "Amount of time spent running a controller's UpdateAfterSolve", new HistogramConfiguration
             {
                 LabelNames = new[] {"controller"},
-                Buckets = Histogram.ExponentialBuckets(0.000_001, 1.5, 25)
+                Buckets = Histogram.ExponentialBuckets(0.000_001, 1.5, 30)
             });
 
         [Dependency] private IConfigurationManager _cfg = default!;
@@ -73,20 +73,12 @@ namespace Robust.Shared.Physics.Systems
         protected EntityQuery<TransformComponent> XformQuery;
 
         private ComponentRegistration _physicsReg = default!;
-        private byte _angularVelocityIndex;
 
         public override void Initialize()
         {
             base.Initialize();
 
             _physicsReg = EntityManager.ComponentFactory.GetRegistration(CompIdx.Index<PhysicsComponent>());
-
-            // TODO PHYSICS STATE
-            // Consider condensing the possible fields into just Linear velocity, angular velocity, and "Other"
-            // Or maybe even just "velocity" & "other"
-            // Then get-state doesn't have to iterate over a 10-element array.
-            // And it simplifies the DirtyField calls.
-            // Though I guess combining fixtures & physics will complicate it a bit more again.
 
             // If you update this then update the delta state + GetState + HandleState!
             EntityManager.ComponentFactory.RegisterNetworkedFields(_physicsReg,
@@ -102,8 +94,6 @@ namespace Robust.Shared.Physics.Systems
                 nameof(PhysicsComponent.AngularDamping),
                 nameof(PhysicsComponent.AngularVelocity),
                 nameof(PhysicsComponent.LinearVelocity));
-
-            _angularVelocityIndex = 10;
 
             _anchorQuery = GetEntityQuery<CollideOnAnchorComponent>();
             _fixturesQuery = GetEntityQuery<FixturesComponent>();
@@ -123,6 +113,7 @@ namespace Robust.Shared.Physics.Systems
             SubscribeLocalEvent<PhysicsComponent, ComponentHandleState>(OnPhysicsHandleState);
             InitializeIsland();
             InitializeContacts();
+            InitializeMetrics();
 
             Subs.CVar(_cfg, CVars.AutoClearForces, OnAutoClearChange, true);
             Subs.CVar(_cfg, CVars.NetTickrate, UpdateSubsteps, true);
@@ -268,13 +259,20 @@ namespace Robust.Shared.Physics.Systems
             var frameTime = deltaTime / _substeps;
 
             EffectiveCurTime = _gameTiming.CurTime;
+
+            if (MetricsEnabled)
+                AwakeBodiesGauge.Set(AwakeBodies.Count);
+
             for (int i = 0; i < _substeps; i++)
             {
+                var phaseStart = PhaseTimestamp();
                 var updateBeforeSolve = new PhysicsUpdateBeforeSolveEvent(prediction, frameTime);
                 using (_prof.Group("PreSolve", Color.Green))
                 {
                     RaiseLocalEvent(ref updateBeforeSolve);
                 }
+
+                phaseStart = AddPhase(PhysicsPhase.PreSolve, phaseStart);
 
                 // Find new contacts and (TODO: temporary) update any per-map virtual controllers
 
@@ -284,6 +282,8 @@ namespace Robust.Shared.Physics.Systems
                 {
                     _broadphase.FindNewContacts();
                 }
+
+                phaseStart = AddPhase(PhysicsPhase.Broadphase, phaseStart);
 
                 // TODO PHYSICS Fix Collision Mispredicts
                 // If a physics update induces a position update that brings fixtures into contact, the collision starts in the NEXT tick,
@@ -312,16 +312,21 @@ namespace Robust.Shared.Physics.Systems
                     CollideContacts();
                 }
 
+                AddPhase(PhysicsPhase.Collide, phaseStart);
+
                 using (_prof.Group("Solve", Color.Red))
                 {
                     Step(frameTime, prediction);
                 }
 
+                phaseStart = PhaseTimestamp();
                 var updateAfterSolve = new PhysicsUpdateAfterSolveEvent(prediction, frameTime);
                 using (_prof.Group("PostSolve", Color.Yellow))
                 {
                     RaiseLocalEvent(ref updateAfterSolve);
                 }
+
+                AddPhase(PhysicsPhase.PostSolve, phaseStart);
 
                 // On last substep (or main step where no substeps occured) we'll update all of the lerp data.
                 if (i == _substeps - 1)
@@ -333,6 +338,7 @@ namespace Robust.Shared.Physics.Systems
             }
 
             EffectiveCurTime = null;
+            FlushPhaseMetrics();
         }
 
         protected virtual void FinalStep()

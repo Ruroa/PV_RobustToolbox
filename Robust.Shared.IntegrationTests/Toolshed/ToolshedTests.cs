@@ -17,7 +17,7 @@ namespace Robust.UnitTesting.Shared.Toolshed;
 /// Collection of miscellaneous toolshed command tests.
 /// Several of these were just added ad hoc as bugs arose.
 /// </summary>
-internal sealed class ToolshedTests : ToolshedTest
+internal sealed partial class ToolshedTests : ToolshedTest // Starlight edit
 {
     // TODO Robust.UnitTesting
     // split these into separate [TestCase]s when we have pooling.
@@ -399,6 +399,35 @@ internal sealed class ToolshedTests : ToolshedTest
             AssertResult("i 1 to 4 map { * 2 }", new[] {2, 4, 6, 8});
             InvokeCommand("i 1 to 4 => $x", out _);
             AssertResult("var $x map { * 2 }", new[] {2, 4, 6, 8});
+        });
+    }
+
+    [Test]
+    public async Task TestArrayParsing()
+    {
+        await Server.WaitAssertion(() =>
+        {
+            AssertResult("testarrayparse []", Array.Empty<int>());
+            AssertResult("testarrayparse [ ]", Array.Empty<int>());
+            AssertResult("testarrayparse [1]", new[] {1});
+            AssertResult("testarrayparse [1,2]", new[] {1, 2});
+            AssertResult("testarrayparse [ 1 , 2 ]", new[] {1, 2});
+            AssertCompletionSingle("testarrayparse ", "[");
+            AssertCompletionContains("testarrayparse [ 1 ", "]", ",");
+
+            ParseError<ExpectedTokenError>("testarrayparse [ 1 ");
+
+            AssertResult("testlistparse []", new List<int>());
+            AssertResult("testlistparse [1]", new List<int> {1});
+            AssertResult("testlistparse [1,2]", new List<int> {1, 2});
+            AssertResult("testlistparse [ 1 , 2 ]", new List<int> {1, 2});
+            AssertCompletionSingle("testlistparse ", "[");
+            AssertCompletionContains("testlistparse [ 1 ", "]", ",");
+
+            AssertResult("testlistlength  [ 1 ]", new[] {1});
+            AssertResult("testlistlength  [ 1, 2 ]", new[] {1, 2});
+            ParseError<NotEnoughElementsError>("testlistlength [ ]");
+            ParseError<TooManyElementsError>("testlistlength [ 1, 2, 3 ]");
         });
     }
 

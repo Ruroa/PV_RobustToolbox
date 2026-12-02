@@ -1,11 +1,14 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using JetBrains.Annotations;
-using Robust.Shared.Random;
+using Robust.Shared._Starlight.Utility;
+using Robust.Shared.Log;
 using Robust.Shared.Serialization.Manager;
 using Robust.Shared.Serialization.Markdown;
 using Robust.Shared.Serialization.Markdown.Mapping;
@@ -21,22 +24,22 @@ public partial class PrototypeManager
     /// <summary>
     ///     Which files to force all prototypes within to be abstract.
     /// </summary>
-    private readonly List<ResPath> _abstractFiles = new();
+    private readonly List<ResPath> _abstractFiles = []; // Starlight-edit
 
     /// <summary>
     ///     Which directories to force all prototypes recursively within to be abstract.
     /// </summary>
-    private readonly List<ResPath> _abstractDirectories = new();
+    private readonly List<ResPath> _abstractDirectories = []; // Starlight-edit
 
     /// <summary>
     /// Which directories to force all prototypes recursively within to be partial.
     /// </summary>
-    private readonly List<(ResPath File, int Index)> _partialFiles = new();
+    private readonly List<(ResPath File, int Index)> _partialFiles = []; // Starlight-edit
 
     /// <summary>
     /// Which directories to force all prototypes recursively within to be partial.
     /// </summary>
-    private readonly List<(ResPath Path, int Index)> _partialDirectories = new();
+    private readonly List<(ResPath Path, int Index)> _partialDirectories = []; // Starlight-edit
 
     public event Action<DataNodeDocument>? LoadedData;
 
@@ -50,6 +53,12 @@ public partial class PrototypeManager
     /// DataNodes with this tag will be replaced with a new node using data supplied by <see cref="CreateVariants"/>.
     /// </summary>
     private const string CreateVariantsTag = "!type:CreateVariants";
+
+    /// <summary>
+    /// This tag marks prototype as partial
+    /// without using <see cref="PartialDirectory"/> or <see cref="PartialFile"/>
+    /// </summary>
+    internal const string PartialTag = "!Partial";
 
     /// <summary>
     /// Mapping data nodes with this tag will not throw an error when the type
@@ -69,7 +78,7 @@ public partial class PrototypeManager
     /// <summary>
     /// Tag used to position a partial addition to a sequence at a specific index.
     /// </summary>
-    private const string PartialIndexTag = "!Index:";
+    private const string PartialIndexTag = "!Index";
 
     /// <summary>
     /// Tag used to remove a node.
@@ -81,13 +90,18 @@ public partial class PrototypeManager
     /// </summary>
     private const string PartialClearTag = "!Clear";
 
+    /// <summary>
+    /// Tag used to combine a node at an index on a sequence, instead of adding to it.
+    /// </summary>
+    private const string PartialCombineIndexTag = "!CombineIndex";
+
     /// <inheritdoc />
     public void LoadDirectory(ResPath path, bool overwrite = false,
         Dictionary<Type, HashSet<string>>? changed = null)
     {
         _hasEverBeenReloaded = true;
         var streams = Resources.ContentFindFiles(path)
-            .Where(filePath => filePath.Extension == "yml" && !filePath.Filename.StartsWith("."))
+            .Where(filePath => filePath.Extension == "yml" && !filePath.Filename.StartsWith('.')) // Starlight-edit
             .ToArray();
 
         // Shuffle to avoid input data patterns causing uneven thread workloads.
@@ -96,6 +110,7 @@ public partial class PrototypeManager
         var sawmill = _logManager.GetSawmill("eng");
 
         var results = streams.AsParallel()
+            .WithMergeOptions(ParallelMergeOptions.NotBuffered) // Starlight-edit: hand results over as soon as they're ready, so the loading screen keeps animating.
             .Select<ResPath, (ResPath, IEnumerable<ExtractedMappingData>)>(file =>
             {
                 try
@@ -165,24 +180,37 @@ public partial class PrototypeManager
             });
 
         var queue = Array.Empty<Queue<(ResPath File, IEnumerable<ExtractedMappingData> Result)>?>();
+
+        void AppendMappingToQueue(int index, ResPath filePath, IEnumerable<ExtractedMappingData> mappings)
+        {
+            LoadingPump.Tick(); // Starlight-edit
+            if (index >= queue.Length)
+                Array.Resize(ref queue, index + 1);
+
+            ref var indexQueue = ref queue[index];
+            indexQueue ??= new Queue<(ResPath File, IEnumerable<ExtractedMappingData> Result)>();
+            indexQueue.Enqueue((filePath, mappings));
+        }
+
         foreach (var (file, result) in results)
         {
             if (IsFilePartial(file, out var index))
             {
-                if (index >= queue.Length)
-                    Array.Resize(ref queue, index + 1);
-
-                ref var indexQueue = ref queue[index];
-                indexQueue ??= new Queue<(ResPath File, IEnumerable<ExtractedMappingData> Result)>();
-                indexQueue.Enqueue((file, result));
+                AppendMappingToQueue(index, file, result);
                 continue;
             }
 
             foreach (var mapping in result)
             {
+                if (mapping.PartialIndex is {} partialIndex)
+                {
+                    AppendMappingToQueue(partialIndex, file, [mapping]);
+                    continue;
+                }
+
                 try
                 {
-                    MergeMapping(mapping, overwrite, changed, false);
+                    MergeMapping(mapping, overwrite, changed, false, file);
                 }
                 catch (Exception e)
                 {
@@ -196,13 +224,13 @@ public partial class PrototypeManager
             if (array == null)
                 continue;
 
-            foreach (var (file, result) in array)
+            foreach (var (file, result) in array.OrderBy(f => f.File.CanonPath))
             {
                 foreach (var mapping in result)
                 {
                     try
                     {
-                        MergeMapping(mapping, overwrite, changed, true);
+                        MergeMapping(mapping, overwrite, changed, true, file);
                     }
                     catch (Exception e)
                     {
@@ -272,7 +300,7 @@ public partial class PrototypeManager
                         if (ignored)
                             AbstractPrototype(extracted.Data);
 
-                        MergeMapping(extracted, overwrite, changed, partial);
+                        MergeMapping(extracted, overwrite, changed, partial, file);
 
                         // If the prototype has variants, we need to add each of these to the extracted list as well
                         if (extracted.VariantData is not null)
@@ -285,7 +313,7 @@ public partial class PrototypeManager
                                 if (ignored)
                                     AbstractPrototype(variantExtracted.Data);
 
-                                MergeMapping(variantExtracted, overwrite, changed, partial);
+                                MergeMapping(variantExtracted, overwrite, changed, partial, file);
                             }
                         }
                     }
@@ -319,14 +347,35 @@ public partial class PrototypeManager
         var kindData = _kinds[kind];
         Dictionary<string, ExtractedMappingData>? variantData = null;
 
-        var partialOnly = IsTag(typeNode, "!PartialOnly");
+        var partialOnly = IsTagWithParam(typeNode, PartialOnlyTag, out var partialIndexStr);
+        // If its partialOnly, then partial index isn't required.
+        if (!partialOnly)
+        {
+            if (IsTagWithParam(typeNode, PartialTag, out partialIndexStr))
+            {
+                // It is marked as partial, that means its probably out of partial directory/file.
+                // Cause of that we force it to define index
+                if (partialIndexStr is null)
+                    throw new PrototypeLoadException($"{PartialTag} should define \":index\"");
+            }
+        }
+
+        int? partialIndex = null;
+        if (partialIndexStr is not null)
+        {
+            if (!int.TryParse(partialIndexStr, out var index) || index < 0)
+                throw new PrototypeLoadException($"Expected positive number, found \"{partialIndexStr}\"");
+
+            partialIndex = index;
+        }
+
         if (!dataNode.TryGet<ValueDataNode>(IdDataFieldAttribute.Name, out var idNode))
         {
             // Check if the ID node is a CreateVariants node instead of a value.
             if (dataNode.TryGet<MappingDataNode>(IdDataFieldAttribute.Name, out var mappingNode) &&
                 mappingNode.Tag?.Equals(CreateVariantsTag) == true)
             {
-                variantData = new Dictionary<string, ExtractedMappingData>();
+                variantData = []; // Starlight-edit
                 var variantCollection = new List<string>();
 
                 // We need to generate a collection of prototype variants.
@@ -351,7 +400,7 @@ public partial class PrototypeManager
 
                         // Gather the outputs.
                         TryGetParents(kindData, clonedNode, out var clonedNodeParents);
-                        variantData.Add(clonedIdNode.Value, new ExtractedMappingData(kind, clonedIdNode.Value, clonedNodeParents, clonedNode, partialOnly));
+                        variantData.Add(clonedIdNode.Value, new ExtractedMappingData(kind, clonedIdNode.Value, clonedNodeParents, clonedNode, partialIndex, partialOnly));
                         variantCollection.Add(clonedIdNode.Value);
                     }
 
@@ -383,10 +432,10 @@ public partial class PrototypeManager
         }
 
         TryGetParents(kindData, dataNode, out var parents);
-        return new ExtractedMappingData(kind, idNode.Value, parents, dataNode, partialOnly, variantData);
+        return new ExtractedMappingData(kind, idNode.Value, parents, dataNode, partialIndex, partialOnly, variantData);
     }
 
-    private bool TryGetParents(KindData kindData, MappingDataNode mappingDataNode, [NotNullWhen(true)] out string[]? parents)
+    private static bool TryGetParents(KindData kindData, MappingDataNode mappingDataNode, [NotNullWhen(true)] out string[]? parents) // Starlight-edit
     {
         parents = null;
 
@@ -403,9 +452,11 @@ public partial class PrototypeManager
         ExtractedMappingData mapping,
         bool overwrite,
         Dictionary<Type, HashSet<string>>? changed,
-        bool partial)
+        bool partial,
+        ResPath? file)
     {
-        var (kind, id, parents, data, partialOnly, _) = mapping;
+        partial |= mapping.PartialIndex != null;
+        var (kind, id, _, _, _, _, _) = mapping;
 
         var kindData = _kinds[kind];
 
@@ -416,31 +467,78 @@ public partial class PrototypeManager
             throw new PrototypeLoadException($"Duplicate ID: '{id}' for kind '{kind}'");
         }
 
+        MergeMappingExisting(mapping, changed, partial, kindData, existing, file);
+    }
+
+    private MappingDataNode MergeMappingExisting(
+        ExtractedMappingData mapping,
+        Dictionary<Type, HashSet<string>>? changed,
+        bool partial,
+        KindData kindData,
+        MappingDataNode? existing,
+        ResPath? file)
+    {
+        var (kind, id, parents, data, _, partialOnly, _) = mapping;
+        int? existingPartialDataIndex = null;
         if (existing != null && partial)
         {
             if (kindData.PartialOriginals.TryGetValue(id, out var original))
             {
-                if (changed == null ||
-                    !changed.TryGetValue(kind, out var kindChanged) ||
-                    !kindChanged.Contains(id))
+                // AKA: Are we yaml hot-reloading
+                // If so, reprocess all partials in order
+                if (changed != null &&
+                    kindData.Partials.TryGetValue(id, out var partialsToProcess))
                 {
                     existing = original;
+
+                    for (var i = 0; i < partialsToProcess.Count; i++)
+                    {
+                        var partialData = partialsToProcess[i];
+                        if (partialData.File == file)
+                        {
+                            existingPartialDataIndex = i;
+                            continue;
+                        }
+
+                        existing = MergeMappingExisting(partialData.Data, null, true, kindData, original, file);
+                    }
                 }
             }
             else
             {
-                kindData.PartialOriginals[id] = existing;
+                kindData.PartialOriginals[id] = existing.Copy();
             }
 
-            CombineMapNode(existing, data, out var fullDeleted);
-            if (fullDeleted && existing.IsEmpty)
-                kindData.RawResults.Remove(id);
+            var partials = kindData.Partials.GetOrNew(id);
+            if (existingPartialDataIndex == null)
+                partials.Add((mapping, file));
             else
+                partials[existingPartialDataIndex.Value] = (mapping, file);
+
+            LogVerbose($"Combining {kind.Name} {id} with partial");
+
+            // Change the id below and uncomment it to debug a specific ID
+            // if (id == "RoboticistPDA")
+            // {
+            //     Debugger.Launch();
+            //     Debugger.Break();
+            // }
+
+            CombineMapNode(kind, existing, data, out var fullDeleted);
+            if (fullDeleted && existing.IsEmpty)
+            {
+                LogVerbose($"Full deleted and empty, removing prototype data");
+                kindData.RawResults.Remove(id);
+            }
+            else
+            {
+                LogVerbose($"Replacing node with combined partial");
                 kindData.RawResults[id] = existing;
+            }
         }
         else if (partialOnly)
         {
-            return;
+            return existing ?? data;
         }
         else
         {
@@ -450,16 +548,29 @@ public partial class PrototypeManager
         if (kindData.Inheritance is { } inheritance)
         {
             if (parents != null)
+            {
+                // Partial prototypes may have modified the parents, which is not reflected in the extracted mapping data
+                // In that case, we parse it again, otherwise we may lose some data
+                if (existing != null &&
+                    TryGetParents(kindData, existing, out var updatedParents))
+                {
+                    parents = updatedParents;
+                }
+
                 inheritance.Add(id, parents);
-            else if (!partial) // If this is partial we don't want to mess up the inheritance graph
+            }
+            else if (!partial || existing == null) // If this is partial we don't want to mess up the inheritance graph
+            {
                 inheritance.Add(id);
+            }
         }
 
         if (changed == null)
-            return;
+            return existing ?? data;
 
         var set = changed.GetOrNew(kind);
         set.Add(id);
+        return existing ?? data;
     }
 
     public void LoadFromStream(
@@ -484,7 +595,7 @@ public partial class PrototypeManager
                     if (extracted == null)
                         continue;
 
-                    MergeMapping(extracted, overwrite, changed, partial);
+                    MergeMapping(extracted, overwrite, changed, partial, null);
 
                     // If the prototype has variants, we need to add each of these to the extracted list as well
                     if (extracted.VariantData is null)
@@ -495,7 +606,7 @@ public partial class PrototypeManager
                         if (variantExtracted is null)
                             continue;
 
-                        MergeMapping(variantExtracted, overwrite, changed, partial);
+                        MergeMapping(variantExtracted, overwrite, changed, partial, null);
                     }
                 }
 
@@ -622,7 +733,7 @@ public partial class PrototypeManager
         return false;
     }
 
-    private void AbstractPrototype(MappingDataNode mapping)
+    private static void AbstractPrototype(MappingDataNode mapping) // Starlight-edit
     {
         if (mapping.TryGet(AbstractDataFieldAttribute.Name, out var abstractNode))
         {
@@ -649,7 +760,7 @@ public partial class PrototypeManager
     /// raised if the given <see cref="node"/> is not of type
     /// <see cref="SequenceDataNode"/> or <see cref="ValueDataNode"/>
     /// </exception>
-    private string[] NodeToParentArray(DataNode node)
+    private static string[] NodeToParentArray(DataNode node) // Starlight-edit
     {
         switch (node)
         {
@@ -671,20 +782,35 @@ public partial class PrototypeManager
             $"Node of type {node.GetType()} cannot be used as a single parent or list of parents! Expected {typeof(SequenceDataNode)} or {typeof(ValueDataNode)}. Node string:\n{node}");
     }
 
-    private static void CombineMapNode(MappingDataNode existing, MappingDataNode data, out bool fullDeleted)
+    private void CombineMapNode(
+        Type? type,
+        MappingDataNode existing,
+        MappingDataNode data,
+        out bool fullDeleted)
     {
         fullDeleted = false;
         foreach (var (key, dataNode) in data)
         {
-            if (IsTag(data.GetKeyTag(key), PartialClearTag) || IsTag(dataNode, PartialClearTag))
+            Type? keyType = null;
+
+            if (type != null)
+                _serializationManager.TryGetVariableType(type, key, out keyType);
+
+            LogVerbose($"Mapping processing key {key}");
+            if (IsTag(data.GetKeyTag(key), PartialClearTag) ||
+                IsTag(dataNode, PartialClearTag))
             {
+                LogVerbose($"Mapping found {PartialClearTag}");
+
                 if (existing.TryGet(key, out MappingDataNode? existingMapping))
                 {
+                    LogVerbose($"Mapping clearing mapping with key {key}");
                     existingMapping.Clear();
                     existingMapping.Tag = PartialModifiedTag;
                 }
                 else if (existing.TryGet(key, out SequenceDataNode? existingSequence))
                 {
+                    LogVerbose($"Mapping clearing sequence with key {key}");
                     existingSequence.Clear();
                     existingSequence.Tag = PartialModifiedTag;
                 }
@@ -692,117 +818,319 @@ public partial class PrototypeManager
                 // We might want to add after clearing
             }
 
-            if (IsTag(data.GetKeyTag(key), PartialRemoveTag) || IsTag(dataNode, PartialRemoveTag))
+            if (IsTag(data.GetKeyTag(key), PartialRemoveTag) ||
+                IsTag(dataNode, PartialRemoveTag))
             {
+                LogVerbose($"Found {PartialRemoveTag}");
+
                 // "a": !Remove -> Remove regardless of value
                 // "a": !Remove 1 -> Remove only if value is 1
                 if (dataNode.IsEmpty ||
                     (existing.TryGetValue(key, out var existingValue) &&
                      existingValue.Equals(dataNode)))
                 {
+                    LogVerbose($"Mapping removing key {key}");
                     existing.Remove(key);
                     existing.Tag = PartialModifiedTag;
 
                     if (existing.IsEmpty)
+                    {
+                        LogVerbose($"Mapping node is empty after removal, full deleting");
                         fullDeleted = true;
+                    }
                 }
 
                 continue;
             }
 
-            if (existing.TryGetValue(key, out var existingNode) &&
-                Combine(existingNode, dataNode, out _))
+            if (existing.TryGetValue(key, out var existingNode))
             {
-                continue;
+                var combined = Combine(keyType, ref existingNode, dataNode, out _, out var replace);
+                if (replace)
+                    existing[key] = existingNode;
+
+                if (combined)
+                    continue;
             }
 
             if (!dataNode.IsEmpty)
+            {
+                LogVerbose(
+                    $"Mapping Node{GetValueNodeValueToLog(dataNode)} with key {key} is not empty, adding it to the mapping");
                 existing[key] = dataNode;
+            }
         }
     }
 
-    private static void CombineSeqNode(SequenceDataNode existing, SequenceDataNode data)
+    private void CombineSeqNode(Type? type, SequenceDataNode existing, SequenceDataNode data)
     {
-        for (var i = data.Count - 1; i >= 0; i--)
+        if (IsTag(data, PartialClearTag))
         {
-            var dataNode = data[i];
-            if (existing.TryGetValue(i, out var existingNode) &&
-                Combine(existingNode, dataNode, out var fullDeleted))
-            {
-                if (fullDeleted && existingNode.IsEmpty)
-                    existing.RemoveAt(i);
+            LogVerbose($"Sequence clearing");
+            existing.Clear();
+        }
 
+        for (var i = 0; i < data.Count; i++)
+        {
+            LogVerbose($"Sequence processing index {i}");
+            var dataNode = data[i];
+
+            // - !CombineIndex:0 "a": 1
+            if (IsTagOrMappingKeyWithParam(dataNode, PartialCombineIndexTag, out var patialCombineIndexTag))
+            {
+                if (patialCombineIndexTag is null)
+                    throw new PrototypeLoadException($"{PartialCombineIndexTag} is missing parameter");
+                SequenceCombineIndex(type, existing, dataNode, patialCombineIndexTag, i);
                 continue;
             }
 
             if (IsTag(dataNode, PartialRemoveTag))
             {
-                existing.Remove(dataNode);
+                LogVerbose($"Sequence index {i} found {PartialRemoveTag}, removing node{GetValueNodeValueToLog(dataNode)} from sequence");
+                if (!existing.Remove(dataNode))
+                    LogVerbose($"Could not find node{GetValueNodeValueToLog(dataNode)} by equality to remove from sequence {i}");
+
                 continue;
             }
 
-            if (dataNode.Tag?.StartsWith(PartialIndexTag) ?? false)
+            if (IsTagOrMappingKeyWithParam(dataNode, PartialIndexTag, out var partialIndexTag))
             {
-                var indexStr = dataNode.Tag.AsSpan(PartialIndexTag.Length);
-                var fromEnd = false;
-                if (indexStr.StartsWith('-'))
-                {
-                    indexStr = indexStr[1..];
-                    fromEnd = true;
-                }
+                if (partialIndexTag is null)
+                    throw new PrototypeLoadException($"{PartialIndexTag} is missing parameter");
 
-                if (!int.TryParse(indexStr, out var index))
-                {
-                    throw new PrototypeLoadException(
-                        $"Found partial prototype node with index tag, but could not parse its index as a number. Expected tag in format !Index:0, got tag {dataNode.Tag} for data node {dataNode}");
-                }
-
-                if (fromEnd)
-                    index = existing.Count - index;
-
-                index = Math.Clamp(index, 0, existing.Count);
+                LogVerbose($"Sequence index {i} found {PartialIndexTag}");
+                var index = ProcessPartialSeqNodeIndex(existing, partialIndexTag, dataNode);
+                LogVerbose($"Sequence index {i} inserting node {GetValueNodeValueToLog(dataNode)} at index {index}");
                 existing.Insert(index, dataNode);
+                continue;
             }
-            // If this is a mapping with a single !Remove key, we don't want to add it if it doesn't already exist
-            else if (dataNode is not MappingDataNode mapping ||
-                     mapping.Count == 0 ||
-                     mapping.Count > 1 ||
-                     mapping.GetKeyTag(mapping.Keys.First()) != PartialRemoveTag)
+
+            if (type == typeof(ComponentRegistry))
             {
+                LogVerbose($"Sequence index {i} being processed as a mapping using key \"type\"");
+                if (dataNode is not MappingDataNode dataNodeMap)
+                {
+                    LogVerbose($"Sequence index {i} is not a {nameof(MappingDataNode)}, cannot process as a mapping, skipping");
+                    continue;
+                }
+
+                if (dataNodeMap.Count == 0)
+                {
+                    LogVerbose($"Sequence index {i} mapping has no nodes, cannot process as a mapping, skipping");
+                    continue;
+                }
+
+                if (!dataNodeMap.TryGet("type", out ValueDataNode? key))
+                {
+                    LogVerbose($"Sequence index {i} mapping has no {nameof(ValueDataNode)} key {key}, cannot process as a mapping, skipping");
+                    continue;
+                }
+
+                var found = false;
+                for (var j = 0; j < existing.Count; j++)
+                {
+                    if (!existing.TryGetValue(j, out var existingNode) ||
+                        existingNode is not MappingDataNode existingMapping)
+                    {
+                        continue;
+                    }
+
+                    if (!existingMapping.TryGet("type", out ValueDataNode? existingKey) ||
+                        existingKey.Value != key.Value)
+                    {
+                        continue;
+                    }
+
+                    LogVerbose($"Sequence index {i} found mapping with key {key}, combining mapping nodes");
+
+                    var keyType = _compFactory.TryGetRegistration(key.Value, out var registration)
+                        ? registration
+                        : null;
+                    CombineMapNode(keyType?.Type, existingMapping, dataNodeMap, out var fullDeleted);
+                    if (fullDeleted && existingMapping.IsEmpty)
+                    {
+                        LogVerbose($"Sequence index {i} found mapping with key {key} that full deleted, removing from sequence");
+                        existing.RemoveAt(j);
+                    }
+
+                    found = true;
+                    break;
+                }
+
+                if (found)
+                    continue;
+
+                LogVerbose($"Sequence index {i} could not find mapping with key {key} in original node, adding the full partial node to the original sequence");
+            }
+
+            // If this is a mapping with a single !Remove key, we don't want to add it if it doesn't already exist
+            if (dataNode is not MappingDataNode mapping ||
+                mapping.Count == 0 ||
+                mapping.Count > 1 ||
+                mapping.GetKeyTag(mapping.Keys.First()) != PartialRemoveTag)
+            {
+                LogVerbose($"Sequence index {i} adding its data node{GetValueNodeValueToLog(dataNode)} to existing sequence");
                 existing.Add(dataNode);
             }
         }
     }
 
-    private static bool Combine(
-        DataNode existing,
-        DataNode data,
-        out bool fullDeleted)
+    private void SequenceCombineIndex(Type? type, SequenceDataNode existing, DataNode dataNode, ReadOnlySpan<char> tag, int i)
+    {
+        var index = ProcessPartialSeqNodeIndex(existing, tag, dataNode);
+        LogVerbose($"Sequence index {i} found {PartialCombineIndexTag}");
+
+        if (existing.TryGetValue(index, out var existingNode))
+        {
+            var combined = Combine(type, ref existingNode, dataNode, out var fullDeleted, out var replace);
+            if (replace)
+                existing[index] = existingNode;
+
+            if (combined)
+            {
+                LogVerbose($"Sequence index {i} combined index {index}");
+                if (fullDeleted && existingNode.IsEmpty)
+                {
+                    LogVerbose($"Sequence index {i} full deleted, removing it from the sequence");
+                    existing.RemoveAt(i);
+                }
+            }
+        }
+        else
+        {
+            LogVerbose($"Sequence index {i} could not find index {index} to combine");
+        }
+    }
+
+    private int ProcessPartialSeqNodeIndex(SequenceDataNode existing, ReadOnlySpan<char> indexStr, DataNode dataNode)
+    {
+        var fromEnd = false;
+        if (indexStr.StartsWith('-'))
+        {
+            LogVerbose($"Index {indexStr} is negative, searching from the end");
+            indexStr = indexStr[1..];
+            fromEnd = true;
+        }
+
+        if (!int.TryParse(indexStr, out var index))
+        {
+            throw new PrototypeLoadException(
+                $"Found partial prototype node with index tag, but could not parse its index as a number. Expected tag in format !Index:0 or !CombineIndex:0, got tag {dataNode.Tag} for data node {dataNode}");
+        }
+
+        if (fromEnd)
+            index = existing.Count - index;
+
+        if (index < 0 || index > existing.Count)
+            LogVerbose($"Index {index} is outside of bounds, clamping to minimum 0 and maximum {existing.Count}");
+
+        index = Math.Clamp(index, 0, existing.Count);
+        return index;
+    }
+
+    private bool Combine(Type? type, ref DataNode existing, DataNode data, out bool fullDeleted, out bool replace)
     {
         fullDeleted = false;
+        replace = false;
         switch (existing, data)
         {
             case (MappingDataNode existingMapping, MappingDataNode dataMapping):
-                CombineMapNode(existingMapping, dataMapping, out fullDeleted);
+            {
+                CombineMapNode(type, existingMapping, dataMapping, out fullDeleted);
                 return true;
+            }
             case (SequenceDataNode existingSequence, SequenceDataNode dataSequence):
-                CombineSeqNode(existingSequence, dataSequence);
+            {
+                CombineSeqNode(type, existingSequence, dataSequence);
                 return true;
+            }
+            // For cases such as "parent", where original is a value and partial is a sequence
+            case (ValueDataNode existingValue, SequenceDataNode dataSequence):
+            {
+                existing = new SequenceDataNode(existingValue);
+                CombineSeqNode(type, (SequenceDataNode) existing, dataSequence);
+                replace = true;
+                return true;
+            }
+            // For cases such as "parent", where original is a sequence and partial is a value
+            case (SequenceDataNode existingSequence, ValueDataNode dataValue):
+            {
+                var dataSequence = new SequenceDataNode(dataValue);
+                CombineSeqNode(type, existingSequence, dataSequence);
+                return true;
+            }
             default:
                 return false;
         }
     }
 
+    // Starlight-start
     private static bool IsTag(string? nodeTag, string tag)
-    {
-        return nodeTag != null &&
-               nodeTag.Equals(tag, StringComparison.OrdinalIgnoreCase);
-    }
+        => nodeTag != null
+        && nodeTag.Equals(tag, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsTag(DataNode node, string tag)
+        => IsTag(node.Tag, tag);
+    // Starlight-end
+
+    private bool IsTagWithParam(DataNode dataNode, string tag, out string? param)
     {
-        return IsTag(node.Tag, tag);
+        param = null;
+
+        if (dataNode.Tag is not { } dataNodeTag)
+            return false;
+
+        if (!dataNodeTag.StartsWith(tag, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (dataNodeTag.Length == tag.Length)
+            return true; // Exact match (no param)
+
+        if (dataNodeTag[tag.Length] != ':')
+            return false;
+
+        param = dataNodeTag[(tag.Length + 1)..];
+        return true;
     }
+
+    /// <param name="param">Null, if no ":[parameter]" is present, otherwise "[parameter]"</param>
+    /// <returns>true, if exact tag is matched</returns>
+    private bool IsTagOrMappingKeyWithParam(DataNode dataNode, string tag, out string? param)
+    {
+        param = null;
+
+        if (IsTagWithParam(dataNode, tag, out param))
+            return true;
+
+        // If first mapping key:
+        if (dataNode is not MappingDataNode dataNodeMapping ||
+            dataNodeMapping.Count <= 0 ||
+            dataNodeMapping.GetKeyTag(dataNodeMapping[0].Key) is not { } keyTag ||
+            !keyTag.StartsWith(tag, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (keyTag.Length == tag.Length)
+            return true; // Exact match (no param)
+
+        if (keyTag[tag.Length] != ':')
+            return false;
+
+        param = keyTag[(tag.Length+1)..];
+        return true;
+
+    }
+
+    private void LogVerbose([InterpolatedStringHandlerArgument] ref DefaultInterpolatedStringHandler handler)
+    {
+        // Check if it's enabled first so we don't allocate for fun
+        if (Sawmill.IsLogLevelEnabled(LogLevel.Verbose))
+            Sawmill.Verbose(handler.ToStringAndClear());
+    }
+
+    // Starlight-start
+    private static string GetValueNodeValueToLog(DataNode node)
+        => node is not ValueDataNode value ? string.Empty : $" {value.Value}";
+    // Starlight-end
 
     // All these fields can be null in case the
     private sealed record ExtractedMappingData(
@@ -810,6 +1138,7 @@ public partial class PrototypeManager
         string Id,
         string[]? Parents,
         MappingDataNode Data,
+        int? PartialIndex, // Null, if not partial
         bool PartialOnly,
         Dictionary<string, ExtractedMappingData>? VariantData = null
     );
