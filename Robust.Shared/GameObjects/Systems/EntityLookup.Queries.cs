@@ -514,8 +514,9 @@ public sealed partial class EntityLookupSystem
         if (mapPos.MapId == MapId.Nullspace)
             return false;
 
-        var shape = new PhysShapeCircle(range, mapPos.Position);
-        return AnyEntitiesIntersecting(mapPos.MapId, shape, Physics.Transform.Empty, flags, uid);
+        var intersecting = GetEntitiesInRange(mapPos, range, flags);
+        intersecting.Remove(uid);
+        return intersecting.Count > 0;
     }
 
     public HashSet<EntityUid> GetEntitiesInRange(EntityUid uid, float range, LookupFlags flags = DefaultFlags)
@@ -537,7 +538,7 @@ public sealed partial class EntityLookupSystem
         if (mapPos.MapId == MapId.Nullspace)
             return;
 
-        GetEntitiesInRange(mapPos.MapId, mapPos.Position, range, entities, flags);
+        GetEntitiesInRange(mapPos, range, entities, flags);
         entities.Remove(uid);
     }
 
@@ -552,6 +553,8 @@ public sealed partial class EntityLookupSystem
         var (worldPos, worldRot) = _transform.GetWorldPositionRotation(xform);
         var worldAABB = GetAABBNoContainer(uid, worldPos, worldRot);
         var existing = intersecting.Contains(uid);
+        var existingEntities = new HashSet<EntityUid>(intersecting);
+        var z = _transform.GetMapCoordinates(uid).Z;
         var transform = new Transform(worldPos, worldRot);
 
         var state = (uid, transform, intersecting, _fixturesQuery, this, _physics, flags);
@@ -569,6 +572,9 @@ public sealed partial class EntityLookupSystem
 
         var mapUid = _map.GetMapOrInvalid(mapId);
         EntityIntersectingQuery(mapUid, state);
+
+        intersecting.RemoveWhere(candidate =>
+            !existingEntities.Contains(candidate) && _transform.GetMapCoordinates(candidate).Z != z);
 
         // Remove the entity itself (unless it was passed in).
         if (!existing)
@@ -661,7 +667,7 @@ public sealed partial class EntityLookupSystem
         if (mapPos.MapId == MapId.Nullspace)
             return;
 
-        GetEntitiesInRange(mapPos.MapId, mapPos.Position, range, entities, flags);
+        GetEntitiesInRange(mapPos, range, entities, flags);
     }
 
     #endregion
@@ -680,9 +686,7 @@ public sealed partial class EntityLookupSystem
     {
         if (coordinates.MapId == MapId.Nullspace) return false;
 
-        var shape = new PhysShapeCircle(range, coordinates.Position);
-
-        return AnyEntitiesIntersecting(coordinates.MapId, shape, Physics.Transform.Empty, flags);
+        return GetEntitiesInRange(coordinates, range, flags).Count > 0;
     }
 
     public HashSet<EntityUid> GetEntitiesIntersecting(MapCoordinates coordinates, LookupFlags flags = DefaultFlags)
@@ -694,7 +698,22 @@ public sealed partial class EntityLookupSystem
 
     public HashSet<EntityUid> GetEntitiesInRange(MapCoordinates coordinates, float range, LookupFlags flags = DefaultFlags)
     {
-        return GetEntitiesInRange(coordinates.MapId, coordinates.Position, range, flags);
+        var entities = new HashSet<EntityUid>();
+        GetEntitiesInRange(coordinates, range, entities, flags);
+        return entities;
+    }
+
+    public void GetEntitiesInRange(MapCoordinates coordinates, float range, HashSet<EntityUid> entities, LookupFlags flags = DefaultFlags)
+    {
+        if (coordinates.MapId == MapId.Nullspace)
+            return;
+
+        var matches = GetEntitiesInRange(coordinates.MapId, coordinates.Position, range, flags);
+        foreach (var uid in matches)
+        {
+            if (_transform.GetMapCoordinates(uid).Z == coordinates.Z)
+                entities.Add(uid);
+        }
     }
 
     #endregion
