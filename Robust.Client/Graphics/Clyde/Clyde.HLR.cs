@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using OpenToolkit.Graphics.OpenGL4;
@@ -536,7 +537,7 @@ namespace Robust.Client.Graphics.Clyde
                     }
 
                     var lowerLevelGrids = new List<Entity<MapGridComponent>>();
-                    _mapManager.FindGridsIntersecting(mapId, worldBounds, ref lowerLevelGrids);
+                    _mapManager.FindGridsIntersecting(eye.Position.MapId, worldBounds, ref lowerLevelGrids);
                     if (lowerLevelGrids.Any(grid => _transformSystem.GetMapCoordinates(grid.Owner).Z < eye.Position.Z))
                     {
                         RenderInRenderTarget(viewport.LowerLevelsRenderTarget, () =>
