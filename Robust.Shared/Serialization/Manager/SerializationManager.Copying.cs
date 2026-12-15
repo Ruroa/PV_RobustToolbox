@@ -341,7 +341,7 @@ public sealed partial class SerializationManager
             return false;
         }
 
-        definition.CopyTo(source, ref target, this, hookCtx, context);
+        definition.CopyTo(source, ref target, hookCtx, context);
         return true;
     }
 
