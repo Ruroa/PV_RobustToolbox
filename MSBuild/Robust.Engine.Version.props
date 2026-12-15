@@ -1,4 +1,4 @@
 <Project>
-    <!-- This file automatically reset by Tools/version.py -->
-    <PropertyGroup><Version>295.0.5</Version></PropertyGroup>
+    <!-- Diagnostic branch only: request the official launcher runtime with the null-safe IL verifier. -->
+    <PropertyGroup><Version>297.0.0</Version></PropertyGroup>
 </Project>
