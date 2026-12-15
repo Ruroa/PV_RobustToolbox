@@ -14,6 +14,7 @@ tile-spawn-window-target-layer1-text = Ignore layer 0
 ## Console
 
 console-line-edit-placeholder = Command Here
+console-hide = Hide
 
 ## OutputPanel
 

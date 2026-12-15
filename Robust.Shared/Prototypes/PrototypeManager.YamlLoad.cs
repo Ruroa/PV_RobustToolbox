@@ -8,6 +8,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using JetBrains.Annotations;
 using Robust.Shared._Starlight.Utility;
+using Robust.Shared.Collections;
 using Robust.Shared.Log;
 using Robust.Shared.Serialization.Manager;
 using Robust.Shared.Serialization.Markdown;
@@ -21,6 +22,11 @@ namespace Robust.Shared.Prototypes;
 
 public partial class PrototypeManager
 {
+    /// <summary>
+    /// Shares identical strings between the YAML nodes of prototypes being loaded.
+    /// </summary>
+    private readonly StringInterner _prototypeStringInterner = new(256_000, 128);
+
     /// <summary>
     ///     Which files to force all prototypes within to be abstract.
     /// </summary>
@@ -99,6 +105,7 @@ public partial class PrototypeManager
     public void LoadDirectory(ResPath path, bool overwrite = false,
         Dictionary<Type, HashSet<string>>? changed = null)
     {
+        InvalidateMappingCaches();
         _hasEverBeenReloaded = true;
         var streams = Resources.ContentFindFiles(path)
             .Where(filePath => filePath.Extension == "yml" && !filePath.Filename.StartsWith('.')) // Starlight-edit
@@ -123,7 +130,7 @@ public partial class PrototypeManager
 
                     var extractedList = new List<ExtractedMappingData>();
                     var i = 0;
-                    foreach (var document in DataNodeParser.ParseYamlStream(reader, internStrings: true))
+                    foreach (var document in DataNodeParser.ParseYamlStream(reader, _prototypeStringInterner))
                     {
                         i += 1;
                         LoadedData?.Invoke(document);
@@ -274,6 +281,7 @@ public partial class PrototypeManager
 
     public void LoadFile(ResPath file, bool overwrite = false, Dictionary<Type, HashSet<string>>? changed = null)
     {
+        InvalidateMappingCaches();
         try
         {
             var ignored = IsFileAbstract(file);
@@ -284,7 +292,7 @@ public partial class PrototypeManager
                 return;
 
             var i = 0;
-            foreach (var document in DataNodeParser.ParseYamlStream(reader, internStrings: true))
+            foreach (var document in DataNodeParser.ParseYamlStream(reader, _prototypeStringInterner))
             {
                 LoadedData?.Invoke(document);
 
@@ -579,10 +587,11 @@ public partial class PrototypeManager
         Dictionary<Type, HashSet<string>>? changed = null,
         bool partial = false)
     {
+        InvalidateMappingCaches();
         _hasEverBeenReloaded = true;
 
         var i = 0;
-        foreach (var document in DataNodeParser.ParseYamlStream(stream, internStrings: true))
+        foreach (var document in DataNodeParser.ParseYamlStream(stream, _prototypeStringInterner))
         {
             LoadedData?.Invoke(document);
 
@@ -626,6 +635,7 @@ public partial class PrototypeManager
 
     public void RemoveString(string prototypes)
     {
+        InvalidateMappingCaches();
         var reader = new StringReader(prototypes);
 
         var modified = new HashSet<KindData>();
@@ -643,6 +653,9 @@ public partial class PrototypeManager
                 var kindData = _kinds[kind];
 
                 var id = node.Get<ValueDataNode>("id").Value;
+
+                kindData.PartialOriginals.Remove(id);
+                kindData.Partials.Remove(id);
 
                 if (kindData.Inheritance is { } tree)
                     tree.Remove(id, true);
@@ -1147,11 +1160,16 @@ public partial class PrototypeManager
     {
         public SerializationManager.SerializerProvider SerializerProvider { get; }
         public bool WritingReadingPrototypes { get; }
+        private readonly ComponentRegistrySerializer? _componentSerializer;
+
+        public void ClearComponentCache() => _componentSerializer?.ClearCache();
 
         public PrototypeLoadContext(ISerializationManager serialization)
         {
             SerializerProvider = new SerializationManager.SerializerProvider(serialization);
-            SerializerProvider.RegisterSerializer<ComponentRegistrySerializer>()?.CacheComponents = true;
+            _componentSerializer = SerializerProvider.RegisterSerializer<ComponentRegistrySerializer>();
+            if (_componentSerializer != null)
+                _componentSerializer.CacheComponents = true;
         }
     }
 }
