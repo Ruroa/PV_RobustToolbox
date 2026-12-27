@@ -253,7 +253,12 @@ namespace Robust.Shared.ContentPack
             }
             else
             {
-                gameAssembly = Assembly.Load(assembly.CopyToArray(), symbols?.CopyToArray());
+                // Content-start modules must share the default context so their
+                // references resolve to the same assemblies as the registered modules.
+                // Load the verified streams to avoid reopening files after verification.
+                gameAssembly = symbols == null
+                    ? AssemblyLoadContext.Default.LoadFromStream(assembly)
+                    : AssemblyLoadContext.Default.LoadFromStream(assembly, symbols);
             }
 
             InitMod(gameAssembly);
