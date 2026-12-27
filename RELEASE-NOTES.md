@@ -59,6 +59,34 @@ END TEMPLATE-->
 * Bumped the string interning limit for prototypes significantly, reducing memory usage for prototypes.
 
 
+## 298.0.5
+
+### New features
+
+* Made `WordWrap` public.
+
+
+## 298.0.4
+
+### New features
+
+* Made `WordWrap` public.
+
+
+## 298.0.3
+
+### New features
+
+* Made `WordWrap` public.
+
+
+## 298.0.2
+
+### New features
+
+* Made `WordWrap` public.
+
+
 ## 298.0.1
 
 ### New features
