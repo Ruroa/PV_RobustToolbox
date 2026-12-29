@@ -115,7 +115,7 @@ namespace Robust.Shared.Serialization.Manager
                 }
             }
 
-            LoadingPump.RunBlocking(() => Parallel.ForEach(_reflectionManager.FindAllTypes(), type => // Starlight-edit
+            LoadingPump.RunBlocking(() => Parallel.ForEach(_reflectionManager.FindAllTypes(), type =>
             {
                 var meansDef = false;
                 foreach (var meansAttr in meansDataDef)
@@ -154,7 +154,7 @@ namespace Robust.Shared.Serialization.Manager
             var sawmill = Logger.GetSawmill(LogCategory);
             _serializerSawmill = Logger.GetSawmill("szr");
 
-            LoadingPump.RunBlocking(() => Parallel.ForEach(registrations, type => // Starlight-edit
+            LoadingPump.RunBlocking(() => Parallel.ForEach(registrations, type =>
             {
                 if (type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
                 {
