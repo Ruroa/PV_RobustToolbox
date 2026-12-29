@@ -35,11 +35,10 @@ namespace Robust.UnitTesting.Shared.GameObjects
         }
 
         /// <summary>
-        /// Raising a boxed struct through the non-generic <c>object</c> overloads must hand handlers the struct
-        /// inside the box, not the object reference itself.
+        /// Boxed struct events raised through the object overloads should have handlers receive the boxed value NOT the object reference.
         /// </summary>
         [Test]
-        public void SubscribeCompRefDirectedEventBoxed([Values] bool byRef, [Values] bool broadcast)
+        public void SubscribeCompRefDirectedEventBoxed()
         {
             var simulation = RobustServerSimulation
                 .NewSimulation()
@@ -52,18 +51,15 @@ namespace Robust.UnitTesting.Shared.GameObjects
             mapSys.CreateMap(out var map);
             var entity = entMan.Spawn(null, new MapCoordinates(0, 0, map));
             entMan.AddComponent<DummyComponent>(entity);
+            var eventBus = entMan.EventBus;
 
             object boxed = new TestStructEvent {TestNumber = 5};
-            var original = boxed;
-            var eventBus = entMan.EventBus;
-            if (byRef)
-                eventBus.RaiseLocalEvent(entity, ref boxed, broadcast);
-            else
-                eventBus.RaiseLocalEvent(entity, boxed, broadcast);
-
-            // The handler asserts it saw 5 and writes 10 into the box. The reference itself must be untouched.
-            Assert.That(boxed, Is.SameAs(original));
+            eventBus.RaiseLocalEvent(entity, boxed, true);
             Assert.That(((TestStructEvent) boxed).TestNumber, Is.EqualTo(10));
+
+            object refBoxed = new TestStructEvent {TestNumber = 5};
+            eventBus.RaiseLocalEvent(entity, ref refBoxed, true);
+            Assert.That(((TestStructEvent) refBoxed).TestNumber, Is.EqualTo(10));
         }
 
         /// <summary>

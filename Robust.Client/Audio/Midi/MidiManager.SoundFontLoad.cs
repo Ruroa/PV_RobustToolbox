@@ -156,6 +156,10 @@ internal sealed partial class MidiManager
         private readonly Dictionary<int, Stream> _openStreams = new();
         private int _nextStreamId = 1;
 
+        // Reading a file from packed content decompresses the whole file into memory every time, NOTICEABLY stuttering
+        // so we cache soundfonts to avoid this.
+        private readonly Dictionary<ResPath, byte[]> _contentCache = new();
+
         public ResourceLoaderCallbacks(MidiManager parent)
         {
             _parent = parent;
@@ -226,20 +230,30 @@ internal sealed partial class MidiManager
 
         private bool TryOpenContent(ResPath path, [NotNullWhen(true)] out Stream? stream)
         {
-            if (!_parent._resourceManager.TryContentFileRead(path, out var file))
-            {
-                stream = null;
-                return false;
-            }
+            byte[]? data;
 
-            byte[] data;
-            using (file)
+            // Soundfonts may get loaded from different threads.
+            lock (_contentCache)
             {
-                data = file.CopyToArray();
-            }
+                if (!_contentCache.TryGetValue(path, out data))
+                {
+                    if (!_parent._resourceManager.TryContentFileRead(path, out var file))
+                    {
+                        stream = null;
+                        return false;
+                    }
 
-            if (!IsSafeSoundfont(data))
-                throw new InvalidOperationException($"Content soundfont is malformed: {path}");
+                    using (file)
+                    {
+                        data = file.CopyToArray();
+                    }
+
+                    if (!IsSafeSoundfont(data))
+                        throw new InvalidOperationException($"Content soundfont is malformed: {path}");
+
+                    _contentCache[path] = data;
+                }
+            }
 
             stream = new MemoryStream(data, writable: false);
             return true;
@@ -252,6 +266,17 @@ internal sealed partial class MidiManager
             var stream = _openStreams[(int) sfHandle];
 
             // Fluidsynth's docs state that this method should leave the buffer unmodified if it fails. (returns -1)
+            // For seekable streams we can check that up front, and read straight into
+            // Fluidsynth's buffer instead of reading into a temporary buffer.
+            if (stream.CanSeek)
+            {
+                if (stream.Length - stream.Position < length)
+                    return -1;
+
+                stream.ReadExactly(span);
+                return 0;
+            }
+
             try
             {
                 // Fluidsynth does a LOT of tiny allocations (frankly, way too much).
