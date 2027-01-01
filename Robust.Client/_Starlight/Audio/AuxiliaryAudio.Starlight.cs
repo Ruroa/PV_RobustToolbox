@@ -9,11 +9,6 @@ internal sealed partial class AuxiliaryAudio
 
     internal bool IsAlive => Handle > 0;
 
-    internal AuxiliaryAudio(IAudioInternal manager)
-    {
-        (manager as AudioManager)?.TrackAuxiliary(this);
-    }
-
     /// <summary>
     /// Re-creates the effect slot on a new device. Effects must already be restored at this point.
     /// </summary>

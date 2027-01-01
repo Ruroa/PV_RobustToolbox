@@ -17,6 +17,7 @@ internal sealed partial class AuxiliaryAudio : IAuxiliaryAudio // Starlight-edit
     {
         _master = master;
         Handle = handle;
+        master.TrackAuxiliary(this); // Restore the slot after a device rebuild.
     }
 
     public void Dispose()
