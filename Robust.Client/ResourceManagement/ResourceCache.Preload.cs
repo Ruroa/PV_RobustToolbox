@@ -35,7 +35,7 @@ namespace Robust.Client.ResourceManagement
         [Dependency] private ILogManager _logManager = default!;
         [Dependency] private IConfigurationManager _configurationManager = default!;
 
-        private readonly List<SpriteComponent> _toDeserialize = []; // Starlight-edit
+        private List<SpriteComponent>? _toDeserialize = new();
 
         /// <summary>
         /// Makes an ImageSharp configuration that doesn't pool image memory.
@@ -69,7 +69,7 @@ namespace Robust.Client.ResourceManagement
 
         public void AddToDeserialize(SpriteComponent component)
         {
-            _toDeserialize.Add(component);
+            _toDeserialize?.Add(component);
         }
 
         public void LoadBaseRsi(EntityUid uid, SpriteComponent component)
@@ -98,6 +98,9 @@ namespace Robust.Client.ResourceManagement
 
         public void AfterDeserialization()
         {
+            if (_toDeserialize == null)
+                return;
+
             try
 			{
                 if (!_configurationManager.GetCVar(CVars.ResSpritePreloadingEnabled))
@@ -110,7 +113,7 @@ namespace Robust.Client.ResourceManagement
             }
 			finally
 			{
-				_toDeserialize.Clear();
+				_toDeserialize = null;
 			}
         }
 

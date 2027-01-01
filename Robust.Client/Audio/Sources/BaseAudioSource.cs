@@ -26,6 +26,11 @@ public abstract partial class BaseAudioSource : IAudioSource // Starlight-edit: 
     /// </summary>
     protected int FilterHandle;
 
+    /// <summary>
+    /// Auxiliary effect slot this source is sending to, or 0 if there is none.
+    /// </summary>
+    internal int AuxiliaryHandle;
+
     internal readonly AudioManager Master;
 
     /// <summary>
@@ -374,17 +379,9 @@ public abstract partial class BaseAudioSource : IAudioSource // Starlight-edit: 
         if (!IsEfxSupported)
             return;
 
-        _auxiliary = audio as AuxiliaryAudio; // Starlight: re-applied after a device rebuild.
-
-        if (audio is AuxiliaryAudio impAudio)
-        {
-            ALC.EFX.Source(SourceHandle, EFXSourceInteger3.AuxiliarySendFilter, impAudio.Handle, 0, 0);
-        }
-        else
-        {
-            ALC.EFX.Source(SourceHandle, EFXSourceInteger3.AuxiliarySendFilter, 0, 0, 0);
-        }
-
+        _auxiliary = audio as AuxiliaryAudio; // Reapply after a device rebuild.
+        AuxiliaryHandle = audio is AuxiliaryAudio impAudio ? impAudio.Handle : 0;
+        ALC.EFX.Source(SourceHandle, EFXSourceInteger3.AuxiliarySendFilter, AuxiliaryHandle, 0, 0);
         Master._checkAlError();
     }
 
